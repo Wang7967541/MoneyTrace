@@ -131,3 +131,53 @@ def test_migrate_old_schema_adds_column(tmp_path):
 
     assert "counterparty_account" in columns
     assert stats["inserted"] == 1
+
+def test_query_bills_filters(tmp_path):
+    records = pd.DataFrame([
+        {
+            "transaction_id": "T1",
+            "trade_time": "2026-09-01 10:00:00",
+            "income_expense": "支出",
+            "amount": 10.0,
+            "platform": "微信",
+            "counterparty": "便利店",
+            "goods_description": "矿泉水",
+            "remark": "",
+        },
+        {
+            "transaction_id": "T2",
+            "trade_time": "2026-10-01 10:00:00",
+            "income_expense": "收入",
+            "amount": 20.0,
+            "platform": "支付宝",
+            "counterparty": "张三",
+            "goods_description": "转账",
+            "remark": "",
+        },
+    ])
+
+    with DBManager(str(tmp_path / "a.db")) as db:
+        db.init_table()
+        db.insert_bills(records)
+        all_rows = db.query_bills()
+        wechat_rows = db.query_bills(platform="微信")
+        october_rows = db.query_bills(
+            start_date="2026-10-01", end_date="2026-10-31"
+        )
+        income_rows = db.query_bills(income_expense="收入")
+        keyword_rows = db.query_bills(keyword="张三")
+
+    assert len(all_rows) == 2
+    assert list(wechat_rows["transaction_id"]) == ["T1"]
+    assert list(october_rows["transaction_id"]) == ["T2"]
+    assert list(income_rows["transaction_id"]) == ["T2"]
+    assert list(keyword_rows["transaction_id"]) == ["T2"]
+
+
+def test_query_bills_empty_database_keeps_columns(tmp_path):
+    with DBManager(str(tmp_path / "a.db")) as db:
+        db.init_table()
+        result = db.query_bills()
+
+    assert result.empty
+    assert list(result.columns) == DBManager.COLUMNS

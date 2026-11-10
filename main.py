@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-钱循迹 - 账单导入命令行入口
+钱循迹 - 账单导入与统计命令行入口
 
 用法示例:
     # 导入微信账单（默认平台）
@@ -12,6 +12,10 @@
     # 指定数据库路径
     python main.py "./微信支付账单流水文件.xlsx" --db ./data/custom.db
 
+    # 输出统计报表（可选按日期 / 平台筛选）
+    python main.py --report
+    python main.py --report --start 2026-09-01 --end 2026-10-31 --platform wechat
+
 退出码约定:
     0  成功
     1  文件不存在
@@ -19,50 +23,72 @@
     3  数据库错误 (DBError)
 """
 
-# sys 用于与解释器交互：读取 stderr、设置退出码
-import sys
-# argparse 用于解析命令行参数
 import argparse
+import sys
+import unicodedata
+from pathlib import Path
 
-from service.bill_service import PARSER_REGISTRY, import_bill
+import pandas as pd
+
+from database.db_manager import DBManager
+from service.bill_service import PLATFORM_LABEL, PARSER_REGISTRY, import_bill
+from service.stats_service import monthly_summary, platform_summary, summarize
 from utils.exceptions import BillParseError, DBError
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
     """构建命令行参数解析器（单独抽出来便于单元测试）。"""
     arg_parser = argparse.ArgumentParser(
-        description="钱循迹 - 账单导入工具（支持微信 / 支付宝）",
+        description="钱循迹 - 账单导入与统计工具（支持微信 / 支付宝）",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     arg_parser.add_argument(
         "file",
-        help="账单文件路径（.csv / .xlsx），微信、支付宝官方导出均可",
+        nargs="?",
+        help="账单文件路径（.csv / .xlsx）；使用 --report 时省略",
     )
     arg_parser.add_argument(
         "--platform",
-        default="wechat",
+        default=None,
         choices=sorted(PARSER_REGISTRY),
-        help="账单平台，默认 wechat",
+        help="导入时的账单平台（默认 wechat）；--report 时作为筛选条件（默认全部）",
     )
     arg_parser.add_argument(
         "--db",
         default="./data/money_tracker.db",
         help="数据库路径，默认 ./data/money_tracker.db",
     )
+    arg_parser.add_argument(
+        "--report",
+        action="store_true",
+        help="输出统计报表，不导入账单",
+    )
+    arg_parser.add_argument(
+        "--start", default=None, help="报表起始日期，如 2026-09-01"
+    )
+    arg_parser.add_argument(
+        "--end", default=None, help="报表结束日期，如 2026-10-31"
+    )
     return arg_parser
 
 
 def main() -> None:
-    """程序主入口：解析参数 → 导入账单 → 打印统计结果。"""
+    """程序主入口：报表模式或导入模式。"""
     arg_parser = build_arg_parser()
     args = arg_parser.parse_args()
 
+    if args.report:
+        _run_report(args.db, args.start, args.end, args.platform)
+        return
+
+    if not args.file:
+        print("[参数错误] 缺少账单文件路径（或使用 --report 查看报表）", file=sys.stderr)
+        sys.exit(2)
+
     try:
-        # ⚠️ 关键修复：用关键字参数传入 db_path，
-        # 否则第二个位置参数会被当成 platform，导致 ValueError
         stats = import_bill(
             args.file,
-            platform=args.platform,
+            platform=args.platform or "wechat",
             db_path=args.db,
         )
     except FileNotFoundError as exc:
@@ -75,11 +101,9 @@ def main() -> None:
         print(f"[数据库错误] {exc}", file=sys.stderr)
         sys.exit(3)
     except ValueError as exc:
-        # argparse 的 choices 会先拦截非法 platform；这里兜底其它参数错误
         print(f"[参数错误] {exc}", file=sys.stderr)
         sys.exit(2)
 
-    # 打印最终统计
     print("-" * 40)
     print(f"成功导入：{stats['inserted']} 条")
     print(f"重复跳过：{stats['duplicated']} 条")
@@ -87,7 +111,107 @@ def main() -> None:
     print("-" * 40)
 
 
-# 只有直接 `python main.py` 运行才执行 main()；
-# 被 import 时（例如单元测试）不会触发
+def _run_report(
+    db_path: str,
+    start_date: str | None,
+    end_date: str | None,
+    platform: str | None,
+) -> None:
+    """查询数据库并输出文本报表。"""
+    platform_label = PLATFORM_LABEL.get(platform) if platform else None
+
+    try:
+        with DBManager(db_path) as db:
+            db.init_table()
+            bills = db.query_bills(
+                start_date=start_date,
+                end_date=end_date,
+                platform=platform_label,
+            )
+    except DBError as exc:
+        print(f"[数据库错误] {exc}", file=sys.stderr)
+        sys.exit(3)
+
+    summary = summarize(bills)
+    if summary["count"] == 0:
+        print("没有符合条件的账单记录。")
+        return
+
+    print("=" * 52)
+    print("钱循迹 账单报表")
+    print("=" * 52)
+    print(f"数据库：{Path(db_path).resolve()}")
+    print(f"时间范围：{summary['start']} ~ {summary['end']}")
+    if platform_label:
+        print(f"平台筛选：{platform_label}")
+    print()
+    print(f"笔数：{summary['count']}")
+    print(f"收入：{summary['income']:,.2f}")
+    print(f"支出：{summary['expense']:,.2f}")
+    print(f"净额：{summary['net']:,.2f}")
+
+    print("\n按月汇总")
+    print(_render_summary_table("月份", monthly_summary(bills), "month"))
+
+    print("\n按平台汇总")
+    print(_render_summary_table("平台", platform_summary(bills), "platform"))
+
+    print("\n注：支出为账面毛支出，退款收入已计入收入，净额已相互抵消。")
+
+
+def _render_summary_table(
+    key_title: str, summary_df: pd.DataFrame, key_column: str
+) -> str:
+    """把按月 / 按平台汇总结果渲染成等宽文本表格。"""
+    rows = [
+        [
+            str(row[key_column]),
+            f"{row['income']:,.2f}",
+            f"{row['expense']:,.2f}",
+            f"{row['net']:,.2f}",
+            str(row["count"]),
+        ]
+        for _, row in summary_df.iterrows()
+    ]
+    return _render_table(
+        [key_title, "收入", "支出", "净额", "笔数"],
+        rows,
+        ["left", "right", "right", "right", "right"],
+    )
+
+
+def _render_table(
+    headers: list[str], rows: list[list[str]], aligns: list[str]
+) -> str:
+    widths = [
+        max([_display_width(headers[i])] + [_display_width(row[i]) for row in rows])
+        for i in range(len(headers))
+    ]
+    lines = [
+        "  ".join(_pad(h, widths[i], aligns[i]) for i, h in enumerate(headers)),
+        "  ".join("-" * width for width in widths),
+    ]
+    for row in rows:
+        lines.append(
+            "  ".join(_pad(cell, widths[i], aligns[i]) for i, cell in enumerate(row))
+        )
+    return "\n".join(lines)
+
+
+def _display_width(text: str) -> int:
+    """按终端显示宽度计算，中文等全角字符占 2 列。"""
+    return sum(
+        2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+        for ch in text
+    )
+
+
+def _pad(text: str, width: int, align: str) -> str:
+    padding = max(0, width - _display_width(text))
+    if align == "right":
+        return " " * padding + text
+    return text + " " * padding
+
+
 if __name__ == "__main__":
     main()

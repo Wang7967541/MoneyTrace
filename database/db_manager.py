@@ -226,3 +226,57 @@ class DBManager:
             )
             existing.update(row[0] for row in cursor.fetchall())
         return existing
+    # ---- 查询 ----
+    def query_bills(
+        self,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        platform: str | None = None,
+        income_expense: str | None = None,
+        keyword: str | None = None,
+    ) -> pd.DataFrame:
+        """按条件查询账单，返回列顺序与 COLUMNS 一致的 DataFrame。
+
+        Args:
+            start_date: 起始日期，"YYYY-MM-DD" 或完整时间
+            end_date:   结束日期；仅日期时包含当天 23:59:59
+            platform:   平台中文值（"微信" / "支付宝"）
+            income_expense: "收入" / "支出"
+            keyword:    在交易对方、商品说明、备注中模糊匹配
+        """
+        sql = f"SELECT {', '.join(self.COLUMNS)} FROM bills WHERE 1=1"
+        params: list[str] = []
+
+        if start_date:
+            sql += " AND trade_time >= ?"
+            params.append(self._normalize_date(start_date, end_of_day=False))
+        if end_date:
+            sql += " AND trade_time <= ?"
+            params.append(self._normalize_date(end_date, end_of_day=True))
+        if platform:
+            sql += " AND platform = ?"
+            params.append(platform)
+        if income_expense:
+            sql += " AND income_expense = ?"
+            params.append(income_expense)
+        if keyword:
+            like = f"%{keyword}%"
+            sql += (
+                " AND (counterparty LIKE ? OR goods_description LIKE ?"
+                " OR remark LIKE ?)"
+            )
+            params.extend([like, like, like])
+
+        sql += " ORDER BY trade_time ASC"
+        conn = self.connect()
+        try:
+            return pd.read_sql_query(sql, conn, params=params)
+        except (sqlite3.Error, pd.errors.DatabaseError) as exc:
+            raise DBError(f"账单查询失败: {exc}") from exc
+
+    @staticmethod
+    def _normalize_date(value: str, end_of_day: bool) -> str:
+        value = value.strip()
+        if len(value) == 10:
+            return f"{value} 23:59:59" if end_of_day else f"{value} 00:00:00"
+        return value

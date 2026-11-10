@@ -18,7 +18,8 @@ def test_arg_parser_defaults():
     args = main.build_arg_parser().parse_args(["bill.csv"])
 
     assert args.file == "bill.csv"
-    assert args.platform == "wechat"
+    assert args.platform is None
+    assert args.report is False
     assert args.db == "./data/money_tracker.db"
 
 
@@ -73,3 +74,34 @@ def test_value_error_exits_with_code_2(monkeypatch, tmp_path):
         main.main()
 
     assert exc_info.value.code == 2
+
+def test_missing_file_without_report_exits_with_code_2(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["main.py"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        main.main()
+
+    assert exc_info.value.code == 2
+
+
+def test_report_prints_summary(monkeypatch, tmp_path, capsys):
+    bill = tmp_path / "wechat.csv"
+    bill.write_text("\n".join([HEADER, ROW]), encoding="utf-8")
+    db_path = tmp_path / "a.db"
+
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", str(bill), "--db", str(db_path)]
+    )
+    main.main()
+    capsys.readouterr()
+
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", "--report", "--db", str(db_path)]
+    )
+    main.main()
+
+    output = capsys.readouterr().out
+    assert "账单报表" in output
+    assert "笔数：1" in output
+    assert "按月汇总" in output
+    assert "按平台汇总" in output
