@@ -1,0 +1,57 @@
+#从Python内置的路径处理标准库pathlib中导入Path类
+from pathlib import Path
+
+from core.parser.wechat_parser import WeChatBillParser
+from core.parser.alipay_parser import AliPayBillParser
+from database.db_manager import DBManager
+
+# 平台 -> 解析器类 的注册表
+PARSER_REGISTRY = {
+    "wechat": WeChatBillParser,
+    "alipay": AliPayBillParser,
+}
+
+# 平台 -> 中文标签（仅用于日志）
+PLATFORM_LABEL = {"wechat": "微信", "alipay": "支付宝"}
+
+
+def import_bill(
+    file_path: str,
+    platform: str = "wechat",
+    db_path: str = "./data/money_tracker.db",
+) -> dict[str, int]:
+    """通用账单导入：解析任意平台账单并入库。
+
+    Args:
+        file_path: 账单文件路径
+        platform:  账单平台，'wechat' 或 'alipay'
+        db_path:   数据库路径
+
+    Returns:
+        {"inserted": ..., "duplicated": ..., "skipped": ...}
+    """
+    if platform not in PARSER_REGISTRY:
+        raise ValueError(
+            f"不支持的账单平台: {platform}，可选: {list(PARSER_REGISTRY)}"
+        )
+
+    label = PLATFORM_LABEL[platform]
+    print(f"[1/3] 正在解析{label}账单：{file_path}")
+
+    df = PARSER_REGISTRY[platform]().parse(file_path)
+    print(f"      解析完成，有效记录 {len(df)} 条")
+
+    print(f"[2/3] 正在写入数据库：{Path(db_path).resolve()}")
+    with DBManager(db_path) as db:
+        db.init_table()      # ← 第一次跑老库会自动 ALTER 加字段
+        stats = db.insert_bills(df)
+
+    print("[3/3] 导入完成")
+    return stats
+
+
+# ---- 兼容旧调用点：保留原名，内部转发 ----
+def import_wechat_bill(
+    file_path: str, db_path: str = "./data/money_tracker.db"
+) -> dict[str, int]:
+    return import_bill(file_path, platform="wechat", db_path=db_path)

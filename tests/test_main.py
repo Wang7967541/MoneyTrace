@@ -1,0 +1,60 @@
+import sqlite3
+
+import pytest
+
+import main
+
+HEADER = (
+    "交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,"
+    "交易单号,商户单号,备注"
+)
+ROW = (
+    "2024-01-01 12:00:00,商户消费,某便利店,矿泉水,支出,¥3.00,零钱,"
+    "支付成功,4200001234202401011234567890,1000001,/"
+)
+
+
+def test_arg_parser_defaults():
+    args = main.build_arg_parser().parse_args(["bill.csv"])
+
+    assert args.file == "bill.csv"
+    assert args.platform == "wechat"
+    assert args.db == "./data/money_tracker.db"
+
+
+def test_invalid_platform_exits_with_code_2(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", str(tmp_path / "bill.csv"), "--platform", "bank"]
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        main.main()
+
+    assert exc_info.value.code == 2
+
+
+def test_missing_file_exits_with_code_1(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", str(tmp_path / "not_exists.csv")]
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        main.main()
+
+    assert exc_info.value.code == 1
+
+
+def test_successful_import(monkeypatch, tmp_path):
+    bill = tmp_path / "wechat.csv"
+    bill.write_text("\n".join([HEADER, ROW]), encoding="utf-8")
+    db_path = tmp_path / "a.db"
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", str(bill), "--db", str(db_path)]
+    )
+
+    main.main()
+
+    conn = sqlite3.connect(db_path)
+    count = conn.execute("SELECT count(*) FROM bills").fetchone()[0]
+    conn.close()
+    assert count == 1
