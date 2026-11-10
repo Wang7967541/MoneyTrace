@@ -58,3 +58,18 @@ def test_successful_import(monkeypatch, tmp_path):
     count = conn.execute("SELECT count(*) FROM bills").fetchone()[0]
     conn.close()
     assert count == 1
+
+def test_value_error_exits_with_code_2(monkeypatch, tmp_path):
+    bill = tmp_path / "bill.csv"
+    bill.write_text("placeholder", encoding="utf-8")
+
+    def _raise_value_error(*args, **kwargs):
+        raise ValueError("模拟参数错误")
+
+    monkeypatch.setattr(main, "import_bill", _raise_value_error)
+    monkeypatch.setattr("sys.argv", ["main.py", str(bill)])
+
+    with pytest.raises(SystemExit) as exc_info:
+        main.main()
+
+    assert exc_info.value.code == 2

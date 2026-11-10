@@ -15,9 +15,8 @@
 退出码约定:
     0  成功
     1  文件不存在
-    2  解析失败 (BillParseError)
+    2  解析失败 (BillParseError) / 命令行参数错误 (argparse 或 ValueError)
     3  数据库错误 (DBError)
-    4  命令行参数错误 (ValueError，例如非法 platform)
 """
 
 # sys 用于与解释器交互：读取 stderr、设置退出码
@@ -25,7 +24,7 @@ import sys
 # argparse 用于解析命令行参数
 import argparse
 
-from service.bill_service import import_bill
+from service.bill_service import PARSER_REGISTRY, import_bill
 from utils.exceptions import BillParseError, DBError
 
 
@@ -42,7 +41,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     arg_parser.add_argument(
         "--platform",
         default="wechat",
-        choices=["wechat", "alipay"],
+        choices=sorted(PARSER_REGISTRY),
         help="账单平台，默认 wechat",
     )
     arg_parser.add_argument(
@@ -76,9 +75,9 @@ def main() -> None:
         print(f"[数据库错误] {exc}", file=sys.stderr)
         sys.exit(3)
     except ValueError as exc:
-        # 例如 --platform 传入了注册表里没有的值
+        # argparse 的 choices 会先拦截非法 platform；这里兜底其它参数错误
         print(f"[参数错误] {exc}", file=sys.stderr)
-        sys.exit(4)
+        sys.exit(2)
 
     # 打印最终统计
     print("-" * 40)

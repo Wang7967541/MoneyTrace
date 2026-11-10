@@ -96,3 +96,17 @@ def test_file_not_found_raises(tmp_path):
 def test_base_parser_is_abstract():
     with pytest.raises(TypeError):
         BaseBillParser()
+
+def test_refund_status_is_kept(tmp_path):
+    refund = (
+        "2024-01-01 10:00:00,日用百货,某超市,shop@example.com,日用品,支出,10.00,"
+        "余额宝,退款成功,2024010122001234567890777,SHOP007,"
+    )
+
+    df = AliPayBillParser().parse(
+        _write(tmp_path, "\n".join([APP_HEADER, refund]))
+    )
+
+    assert len(df) == 1
+    assert df.iloc[0]["trade_status"] == "退款成功"
+    assert df.iloc[0]["amount"] == 10.0

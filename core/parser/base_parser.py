@@ -71,10 +71,15 @@ class BaseBillParser(ABC):
 
         使用标准库 csv 解析并按最大列数补齐短行，避免 pandas 以首行
         列数为基准推断列宽时丢弃列数不一致的记录行。
+        仅支持 .csv 与 .xlsx；旧版 .xls 需用户另存为 .xlsx。
         """
         suffix = path.suffix.lower()
-        if suffix in (".xlsx", ".xls"):
+        if suffix == ".xlsx":
             return pd.read_excel(path, header=None, dtype=str).fillna("")
+        if suffix != ".csv":
+            raise BillParseError(
+                f"不支持的文件格式：{suffix or '（无扩展名）'}，仅支持 .csv / .xlsx"
+            )
 
         raw_bytes = path.read_bytes()
         encoding = self._detect_encoding(raw_bytes)

@@ -119,3 +119,31 @@ def test_xlsx_support(tmp_path):
 
     assert len(df) == 1
     assert df.iloc[0]["platform"] == "微信"
+
+def test_legacy_xls_is_rejected_with_clear_message(tmp_path):
+    file = tmp_path / "bill.xls"
+    file.write_bytes(b"\xd0\xcf\x11\xe0")
+
+    with pytest.raises(BillParseError, match="仅支持"):
+        WeChatBillParser().parse(file)
+
+
+def test_refund_expense_and_refund_income_are_both_kept(tmp_path):
+    refund_out = (
+        "2024-01-01 12:00:00,商户消费,某店,商品,支出,45.00,零钱,"
+        "已全额退款,4200001234202401010000000011,1000011,"
+    )
+    refund_in = (
+        "2024-01-01 12:05:00,某店-退款,某店,/,收入,45.00,零钱,"
+        "已全额退款,4200001234202401010000000012,1000012,"
+    )
+
+    df = WeChatBillParser().parse(
+        _write(tmp_path, "\n".join([HEADER, refund_out, refund_in]))
+    )
+
+    assert len(df) == 2
+    assert set(df["income_expense"]) == {"支出", "收入"}
+    expense = df.loc[df["income_expense"] == "支出", "amount"].sum()
+    income = df.loc[df["income_expense"] == "收入", "amount"].sum()
+    assert income - expense == 0.0

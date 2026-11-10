@@ -11,6 +11,10 @@ class WeChatBillParser(BaseBillParser):
 
     接收微信官方导出的账单文件（CSV/XLSX），自动识别编码、定位表头、
     清洗无效记录，输出与数据库表一一对应的 pandas.DataFrame。
+
+    退款口径：只过滤"交易关闭"。"已全额退款"的支出会伴随一条等额退款
+    收入记录，两者保留后净额自动抵消；若删除支出而保留退款收入，
+    反而会使净收入虚增。
     """
 
     PLATFORM_LABEL = "微信"
