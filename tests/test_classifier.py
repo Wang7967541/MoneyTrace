@@ -47,6 +47,7 @@ def _record(**overrides):
         (_record(counterparty="中国移动"), "生活缴费"),
         (_record(counterparty="湖北联通"), "生活缴费"),
         (_record(counterparty="丰巢"), "生活缴费"),
+        (_record(counterparty="云裳物联"), "生活缴费"),
         (_record(counterparty="松果出行"), "交通出行"),
         (_record(goods_description="龙门石窟 大学生票"), "旅游住宿"),
         (_record(goods_description="白马寺 半价票"), "旅游住宿"),
