@@ -20,11 +20,16 @@
     python main.py --classify
     python main.py --reclassify
 
+    # 调用模型生成消费分析（需在 .env 配置 AI_API_KEY）
+    python main.py --ai
+    python main.py --ai --start 2026-09-01 --end 2026-10-31
+
 退出码约定:
     0  成功
     1  文件不存在
     2  解析失败 (BillParseError) / 命令行参数错误 (argparse 或 ValueError)
     3  数据库错误 (DBError)
+    4  AI 配置或请求错误 (AIError)
 """
 
 import argparse
@@ -37,9 +42,10 @@ import pandas as pd
 from core.classifier.rule_classifier import classify_database
 from core.classifier.stats_calculator import expense_by_category
 from database.db_manager import DBManager, DEFAULT_DB_PATH
+from service.ai_service import analyze_bills
 from service.bill_service import PLATFORM_LABEL, PARSER_REGISTRY, import_bill
 from service.stats_service import monthly_summary, platform_summary, summarize
-from utils.exceptions import BillParseError, DBError
+from utils.exceptions import AIError, BillParseError, DBError
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -75,6 +81,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="重新计算全部分类标签",
     )
     arg_parser.add_argument(
+        "--ai",
+        action="store_true",
+        help="调用模型生成账单分析（需配置 AI_API_KEY）",
+    )
+    arg_parser.add_argument(
         "--report",
         action="store_true",
         help="输出统计报表，不导入账单",
@@ -95,6 +106,10 @@ def main() -> None:
 
     if args.classify or args.reclassify:
         _run_classify(args.db, overwrite=args.reclassify)
+        return
+
+    if args.ai:
+        _run_ai(args.db, args.start, args.end, args.platform)
         return
 
     if args.report:
@@ -141,6 +156,34 @@ def _run_classify(db_path: str, overwrite: bool = False) -> None:
 
     action = "重新分类" if overwrite else "补充分类"
     print(f"{action}完成：更新 {stats['updated']} 条，跳过 {stats['skipped']} 条")
+
+
+def _run_ai(
+    db_path: str,
+    start_date: str | None,
+    end_date: str | None,
+    platform: str | None,
+) -> None:
+    """调用模型生成账单分析。"""
+    platform_label = PLATFORM_LABEL.get(platform) if platform else None
+
+    try:
+        analysis = analyze_bills(
+            db_path,
+            start_date=start_date,
+            end_date=end_date,
+            platform=platform_label,
+        )
+    except AIError as exc:
+        print(f"[AI 错误] {exc}", file=sys.stderr)
+        sys.exit(4)
+
+    print("=" * 52)
+    print("钱循迹 AI 分析")
+    print("=" * 52)
+    print(analysis.content)
+    print()
+    print(f"模型：{analysis.model} · {analysis.generated_at}")
 
 
 def _run_report(

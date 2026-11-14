@@ -1,4 +1,5 @@
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,6 +24,7 @@ def test_arg_parser_defaults():
     assert args.report is False
     assert args.classify is False
     assert args.reclassify is False
+    assert args.ai is False
     assert args.db == DEFAULT_DB_PATH
 
 
@@ -143,3 +145,23 @@ def test_reclassify_flag_sets_overwrite(monkeypatch, tmp_path):
     main.main()
 
     assert calls["overwrite"] is True
+
+def test_ai_flag_calls_service(monkeypatch, tmp_path):
+    calls = {}
+
+    def _fake_analyze(db_path, start_date=None, end_date=None, platform=None):
+        calls["db_path"] = db_path
+        return SimpleNamespace(
+            content="分析结果",
+            model="deepseek-chat",
+            generated_at="2026-11-14 20:00:00",
+        )
+
+    monkeypatch.setattr(main, "analyze_bills", _fake_analyze)
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", "--ai", "--db", str(tmp_path / "a.db")]
+    )
+
+    main.main()
+
+    assert calls["db_path"] == str(tmp_path / "a.db")
