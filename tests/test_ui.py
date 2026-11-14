@@ -102,6 +102,7 @@ def test_nav_items_have_unique_labels():
     labels = [label for label, _, _ in NAV_ITEMS]
     assert len(labels) == len(set(labels))
     assert "概览" in labels and "上传" in labels
+    assert "AI" in labels
 
 def test_main_builds_wide_and_narrow_layout(monkeypatch, tmp_path):
     import ui.app as app

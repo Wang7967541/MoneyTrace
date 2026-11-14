@@ -9,7 +9,14 @@ if __package__ in (None, ""):
 import flet as ft
 
 from ui.components.common import AppState, DEFAULT_DB_PATH
-from ui.pages import bill_list, dashboard, settings, statistics, upload
+from ui.pages import (
+    ai_analysis,
+    bill_list,
+    dashboard,
+    settings,
+    statistics,
+    upload,
+)
 
 WIDE_BREAKPOINT = 900
 
@@ -18,6 +25,7 @@ NAV_ITEMS = [
     ("明细", ft.Icons.RECEIPT_LONG, bill_list.build),
     ("统计", ft.Icons.BAR_CHART, statistics.build),
     ("上传", ft.Icons.UPLOAD_FILE, upload.build),
+    ("AI", ft.Icons.SMART_TOY, ai_analysis.build),
     ("设置", ft.Icons.SETTINGS, settings.build),
 ]
 
@@ -67,6 +75,7 @@ def main(page: ft.Page) -> None:
         else:
             bar = ft.NavigationBar(
                 selected_index=index,
+                label_behavior=ft.NavigationBarLabelBehavior.ONLY_SHOW_SELECTED,
                 destinations=[
                     ft.NavigationBarDestination(icon=icon, label=label)
                     for label, icon, _ in NAV_ITEMS
