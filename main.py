@@ -24,11 +24,16 @@
     python main.py --ai
     python main.py --ai --start 2026-09-01 --end 2026-10-31
 
+    # 备份数据库 / 导出账单
+    python main.py --backup
+    python main.py --export xlsx
+    python main.py --export csv --start 2026-09-01 --end 2026-10-31
+
 退出码约定:
     0  成功
     1  文件不存在
     2  解析失败 (BillParseError) / 命令行参数错误 (argparse 或 ValueError)
-    3  数据库错误 (DBError)
+    3  数据库错误 (DBError) / 备份或导出失败
     4  AI 配置或请求错误 (AIError)
 """
 
@@ -46,6 +51,7 @@ from service.ai_service import analyze_bills
 from service.bill_service import PLATFORM_LABEL, PARSER_REGISTRY, import_bill
 from service.stats_service import monthly_summary, platform_summary, summarize
 from utils.exceptions import AIError, BillParseError, DBError
+from utils.exporter import backup_database, export_bills_csv, export_bills_excel
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -69,6 +75,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--db",
         default=DEFAULT_DB_PATH,
         help=f"数据库路径，默认 {DEFAULT_DB_PATH}",
+    )
+    arg_parser.add_argument(
+        "--backup",
+        action="store_true",
+        help="备份当前数据库到 data/backups/",
+    )
+    arg_parser.add_argument(
+        "--export",
+        choices=["csv", "xlsx"],
+        default=None,
+        help="导出账单为 CSV 或 Excel（可用 --start/--end/--platform 筛选）",
     )
     arg_parser.add_argument(
         "--classify",
@@ -103,6 +120,14 @@ def main() -> None:
     """程序主入口：报表模式或导入模式。"""
     arg_parser = build_arg_parser()
     args = arg_parser.parse_args()
+
+    if args.backup:
+        _run_backup(args.db)
+        return
+
+    if args.export:
+        _run_export(args.db, args.export, args.start, args.end, args.platform)
+        return
 
     if args.classify or args.reclassify:
         _run_classify(args.db, overwrite=args.reclassify)
@@ -144,6 +169,55 @@ def main() -> None:
     print(f"重复跳过：{stats['duplicated']} 条")
     print(f"无效跳过：{stats['skipped']} 条")
     print("-" * 40)
+
+
+def _run_backup(db_path: str) -> None:
+    """备份当前数据库。"""
+    try:
+        target = backup_database(db_path)
+    except (FileNotFoundError, OSError) as exc:
+        print(f"[备份失败] {exc}", file=sys.stderr)
+        sys.exit(3)
+
+    print(f"备份完成：{target}")
+
+
+def _run_export(
+    db_path: str,
+    fmt: str,
+    start_date: str | None,
+    end_date: str | None,
+    platform: str | None,
+) -> None:
+    """按筛选条件导出账单为 CSV 或 Excel。"""
+    platform_label = PLATFORM_LABEL.get(platform) if platform else None
+
+    try:
+        with DBManager(db_path) as db:
+            db.init_table()
+            bills = db.query_bills(
+                start_date=start_date,
+                end_date=end_date,
+                platform=platform_label,
+            )
+    except DBError as exc:
+        print(f"[数据库错误] {exc}", file=sys.stderr)
+        sys.exit(3)
+
+    if bills.empty:
+        print("没有符合条件的账单记录。")
+        return
+
+    try:
+        if fmt == "xlsx":
+            target = export_bills_excel(bills)
+        else:
+            target = export_bills_csv(bills)
+    except (OSError, ValueError, ImportError) as exc:
+        print(f"[导出失败] {exc}", file=sys.stderr)
+        sys.exit(3)
+
+    print(f"导出完成：{target}（{len(bills)} 条）")
 
 
 def _run_classify(db_path: str, overwrite: bool = False) -> None:

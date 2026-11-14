@@ -19,6 +19,10 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 
+# 本地备份与导出（同样含个人账单数据）
+data/backups/
+data/exports/
+
 # 环境变量
 .env
 

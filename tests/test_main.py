@@ -25,6 +25,8 @@ def test_arg_parser_defaults():
     assert args.classify is False
     assert args.reclassify is False
     assert args.ai is False
+    assert args.backup is False
+    assert args.export is None
     assert args.db == DEFAULT_DB_PATH
 
 
@@ -165,3 +167,43 @@ def test_ai_flag_calls_service(monkeypatch, tmp_path):
     main.main()
 
     assert calls["db_path"] == str(tmp_path / "a.db")
+
+def test_backup_flag_calls_exporter(monkeypatch, tmp_path):
+    calls = {}
+
+    def _fake_backup(db_path, *args, **kwargs):
+        calls["db_path"] = db_path
+        return tmp_path / "backup.db"
+
+    monkeypatch.setattr(main, "backup_database", _fake_backup)
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", "--backup", "--db", str(tmp_path / "a.db")]
+    )
+
+    main.main()
+
+    assert calls["db_path"] == str(tmp_path / "a.db")
+
+
+def test_export_flag_calls_exporter(monkeypatch, tmp_path):
+    bill = tmp_path / "wechat.csv"
+    bill.write_text("\n".join([HEADER, ROW]), encoding="utf-8")
+    db_path = str(tmp_path / "a.db")
+
+    monkeypatch.setattr("sys.argv", ["main.py", str(bill), "--db", db_path])
+    main.main()
+
+    calls = {}
+
+    def _fake_export(df, *args, **kwargs):
+        calls["rows"] = len(df)
+        return tmp_path / "bills.csv"
+
+    monkeypatch.setattr(main, "export_bills_csv", _fake_export)
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", "--export", "csv", "--db", db_path]
+    )
+
+    main.main()
+
+    assert calls["rows"] == 1
