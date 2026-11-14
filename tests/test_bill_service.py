@@ -1,5 +1,6 @@
 import pytest
 
+from database.db_manager import DBManager
 from service.bill_service import import_bill, import_wechat_bill
 
 HEADER = (
@@ -57,3 +58,15 @@ def test_import_wechat_bill_compat(tmp_path):
     stats = import_wechat_bill(str(bill), db_path=str(tmp_path / "a.db"))
 
     assert stats["inserted"] == 2
+
+def test_import_assigns_categories(tmp_path):
+    bill = _make_wechat_bill(tmp_path)
+    db_path = str(tmp_path / "a.db")
+
+    import_bill(str(bill), platform="wechat", db_path=db_path)
+
+    with DBManager(db_path) as db:
+        rows = db.query_bills()
+
+    assert "category" in rows.columns
+    assert rows["category"].str.len().gt(0).all()

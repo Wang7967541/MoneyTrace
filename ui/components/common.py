@@ -126,6 +126,7 @@ def bill_row(row: pd.Series) -> ft.Control:
     trade_type = str(row.get("trade_type") or "")
     goods = str(row.get("goods_description") or "").strip()
     platform = str(row.get("platform") or "")
+    category = str(row.get("category") or "").strip()
 
     detail_parts = [trade_time, trade_type]
     if goods and goods != counterparty:
@@ -165,7 +166,13 @@ def bill_row(row: pd.Series) -> ft.Control:
                             weight=ft.FontWeight.BOLD,
                             color=color,
                         ),
-                        ft.Text(platform, size=11, color=MUTED_COLOR),
+                        ft.Text(
+                            " · ".join(
+                                part for part in (platform, category) if part
+                            ),
+                            size=11,
+                            color=MUTED_COLOR,
+                        ),
                     ],
                     spacing=2,
                     horizontal_alignment=ft.CrossAxisAlignment.END,

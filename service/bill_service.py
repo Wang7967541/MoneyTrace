@@ -1,6 +1,7 @@
 #从Python内置的路径处理标准库pathlib中导入Path类
 from pathlib import Path
 
+from core.classifier.rule_classifier import classify_dataframe
 from core.parser.wechat_parser import WeChatBillParser
 from core.parser.alipay_parser import AliPayBillParser
 from database.db_manager import DBManager, DEFAULT_DB_PATH
@@ -39,6 +40,7 @@ def import_bill(
     print(f"[1/3] 正在解析{label}账单：{file_path}")
 
     df = PARSER_REGISTRY[platform]().parse(file_path)
+    df = classify_dataframe(df)
     print(f"      解析完成，有效记录 {len(df)} 条")
 
     print(f"[2/3] 正在写入数据库：{Path(db_path).resolve()}")

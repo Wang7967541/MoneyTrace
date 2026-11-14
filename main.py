@@ -16,6 +16,10 @@
     python main.py --report
     python main.py --report --start 2026-09-01 --end 2026-10-31 --platform wechat
 
+    # 为历史账单补充分类标签（--reclassify 重算全部）
+    python main.py --classify
+    python main.py --reclassify
+
 退出码约定:
     0  成功
     1  文件不存在
@@ -30,6 +34,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from core.classifier.rule_classifier import classify_database
+from core.classifier.stats_calculator import expense_by_category
 from database.db_manager import DBManager, DEFAULT_DB_PATH
 from service.bill_service import PLATFORM_LABEL, PARSER_REGISTRY, import_bill
 from service.stats_service import monthly_summary, platform_summary, summarize
@@ -59,6 +65,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=f"数据库路径，默认 {DEFAULT_DB_PATH}",
     )
     arg_parser.add_argument(
+        "--classify",
+        action="store_true",
+        help="为尚未分类的账单补充分类标签",
+    )
+    arg_parser.add_argument(
+        "--reclassify",
+        action="store_true",
+        help="重新计算全部分类标签",
+    )
+    arg_parser.add_argument(
         "--report",
         action="store_true",
         help="输出统计报表，不导入账单",
@@ -76,6 +92,10 @@ def main() -> None:
     """程序主入口：报表模式或导入模式。"""
     arg_parser = build_arg_parser()
     args = arg_parser.parse_args()
+
+    if args.classify or args.reclassify:
+        _run_classify(args.db, overwrite=args.reclassify)
+        return
 
     if args.report:
         _run_report(args.db, args.start, args.end, args.platform)
@@ -109,6 +129,18 @@ def main() -> None:
     print(f"重复跳过：{stats['duplicated']} 条")
     print(f"无效跳过：{stats['skipped']} 条")
     print("-" * 40)
+
+
+def _run_classify(db_path: str, overwrite: bool = False) -> None:
+    """为库内账单补充分类标签。"""
+    try:
+        stats = classify_database(db_path, overwrite=overwrite)
+    except DBError as exc:
+        print(f"[数据库错误] {exc}", file=sys.stderr)
+        sys.exit(3)
+
+    action = "重新分类" if overwrite else "补充分类"
+    print(f"{action}完成：更新 {stats['updated']} 条，跳过 {stats['skipped']} 条")
 
 
 def _run_report(
@@ -155,6 +187,9 @@ def _run_report(
 
     print("\n按平台汇总")
     print(_render_summary_table("平台", platform_summary(bills), "platform"))
+
+    print("\n按分类汇总（支出）")
+    print(_render_summary_table("分类", expense_by_category(bills), "category"))
 
     print("\n注：支出为账面毛支出，退款收入已计入收入，净额已相互抵消。")
 

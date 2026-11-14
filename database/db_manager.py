@@ -29,6 +29,7 @@ BILL_SCHEMA: dict[str, str] = {
     "trade_status":         "TEXT",
     "merchant_id":          "TEXT",
     "remark":               "TEXT",
+    "category":             "TEXT",
     "platform":             "TEXT NOT NULL",
     "created_at":           "DATETIME DEFAULT CURRENT_TIMESTAMP",
 }
@@ -56,6 +57,7 @@ class DBManager:
     CREATE_INDEX_SQL = [
         "CREATE INDEX IF NOT EXISTS idx_bills_trade_time ON bills(trade_time);",
         "CREATE INDEX IF NOT EXISTS idx_bills_platform ON bills(platform);",
+        "CREATE INDEX IF NOT EXISTS idx_bills_category ON bills(category);",
     ]
 
     _CHUNK_SIZE = 500
@@ -109,14 +111,16 @@ class DBManager:
             3) BILL_SCHEMA - 现有字段 = 待补字段
             4) 对可空普通字段执行 ALTER TABLE ADD COLUMN
             5) 老记录新字段 NULL 统一回填 ''（与解析层约定一致）
+            6) 建索引（必须放在迁移之后，否则老库缺列会失败）
         """
         conn = self.connect()
         try:
             with conn:
                 conn.execute(self._build_create_sql())
+            self._migrate_schema(conn)
+            with conn:
                 for sql in self.CREATE_INDEX_SQL:
                     conn.execute(sql)
-            self._migrate_schema(conn)
         except sqlite3.Error as exc:
             raise DBError(f"建表/迁移失败: {exc}") from exc
 
@@ -281,3 +285,26 @@ class DBManager:
         if len(value) == 10:
             return f"{value} 23:59:59" if end_of_day else f"{value} 00:00:00"
         return value
+    def update_categories(self, mapping: dict[str, str]) -> int:
+        """批量更新账单分类，返回提交的条数。
+
+        Args:
+            mapping: {transaction_id: category}
+        """
+        if not mapping:
+            return 0
+
+        rows = [
+            (category, transaction_id)
+            for transaction_id, category in mapping.items()
+        ]
+        conn = self.connect()
+        try:
+            with conn:
+                conn.executemany(
+                    "UPDATE bills SET category = ? WHERE transaction_id = ?;",
+                    rows,
+                )
+        except sqlite3.Error as exc:
+            raise DBError(f"账单分类更新失败: {exc}") from exc
+        return len(rows)

@@ -21,6 +21,8 @@ def test_arg_parser_defaults():
     assert args.file == "bill.csv"
     assert args.platform is None
     assert args.report is False
+    assert args.classify is False
+    assert args.reclassify is False
     assert args.db == DEFAULT_DB_PATH
 
 
@@ -106,3 +108,38 @@ def test_report_prints_summary(monkeypatch, tmp_path, capsys):
     assert "笔数：1" in output
     assert "按月汇总" in output
     assert "按平台汇总" in output
+
+def test_classify_flag_calls_classifier(monkeypatch, tmp_path):
+    calls = {}
+
+    def _fake_classify(db_path, overwrite=False):
+        calls["db_path"] = db_path
+        calls["overwrite"] = overwrite
+        return {"updated": 2, "skipped": 0}
+
+    monkeypatch.setattr(main, "classify_database", _fake_classify)
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", "--classify", "--db", str(tmp_path / "a.db")]
+    )
+
+    main.main()
+
+    assert calls["overwrite"] is False
+    assert calls["db_path"] == str(tmp_path / "a.db")
+
+
+def test_reclassify_flag_sets_overwrite(monkeypatch, tmp_path):
+    calls = {}
+
+    def _fake_classify(db_path, overwrite=False):
+        calls["overwrite"] = overwrite
+        return {"updated": 0, "skipped": 0}
+
+    monkeypatch.setattr(main, "classify_database", _fake_classify)
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", "--reclassify", "--db", str(tmp_path / "a.db")]
+    )
+
+    main.main()
+
+    assert calls["overwrite"] is True

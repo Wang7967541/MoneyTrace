@@ -33,7 +33,10 @@ def test_init_table_creates_full_schema(tmp_path):
         db.init_table()
         columns = {row[1] for row in db.connect().execute("PRAGMA table_info(bills)")}
 
-    assert {"transaction_id", "amount", "platform", "counterparty_account"} <= columns
+    assert {
+        "transaction_id", "amount", "platform",
+        "counterparty_account", "category",
+    } <= columns
 
 
 def test_insert_and_deduplicate(tmp_path):
@@ -191,3 +194,20 @@ def test_default_db_path_is_absolute_project_path():
     assert path.is_absolute()
     assert path.parent.name == "data"
     assert path.name == "money_tracker.db"
+
+def test_update_categories(tmp_path):
+    with DBManager(str(tmp_path / "a.db")) as db:
+        db.init_table()
+        db.insert_bills(_valid_df())
+        updated = db.update_categories({"T1": "餐饮美食"})
+        row = db.query_bills().iloc[0]
+
+    assert updated == 1
+    assert row["category"] == "餐饮美食"
+
+
+def test_update_categories_empty_mapping(tmp_path):
+    with DBManager(str(tmp_path / "a.db")) as db:
+        db.init_table()
+
+        assert db.update_categories({}) == 0

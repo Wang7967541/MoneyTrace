@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import flet as ft
 
+from core.classifier.stats_calculator import expense_by_category
 from service.stats_service import monthly_summary, platform_summary, summarize
 from ui.components import charts
 from ui.components.common import (
@@ -24,6 +25,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
     summary = summarize(bills)
     monthly = monthly_summary(bills)
     platforms = platform_summary(bills)
+    categories = expense_by_category(bills, limit=8)
 
     monthly_rows = (
         [_summary_card("月份", str(row["month"]), row) for _, row in monthly.iterrows()]
@@ -34,6 +36,11 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         [_summary_card("平台", str(row["platform"]), row) for _, row in platforms.iterrows()]
         if not platforms.empty
         else [empty_state("暂无平台数据")]
+    )
+    category_rows = (
+        [_summary_card("分类", str(row["category"]), row) for _, row in categories.iterrows()]
+        if not categories.empty
+        else [empty_state("暂无分类数据")]
     )
 
     return ft.Column(
@@ -57,6 +64,8 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             charts.monthly_bar_chart(monthly),
             section_title("按月明细"),
             ft.Column(monthly_rows, spacing=8),
+            section_title("支出分类"),
+            ft.Column(category_rows, spacing=8),
             section_title("按平台明细"),
             ft.Column(platform_rows, spacing=8),
         ],
