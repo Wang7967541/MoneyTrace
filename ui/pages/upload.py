@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import tempfile
 from pathlib import Path
 
 import flet as ft
@@ -16,6 +17,25 @@ from ui.components.common import (
     page_title,
     section_title,
 )
+
+
+def _materialize_picked_file(picked) -> tuple[str, str]:
+    """把文件选择结果转成本地可读路径。
+
+    Web 端浏览器出于安全限制不返回本地路径，只返回文件内容；
+    此时写入临时文件，交给解析器按普通文件处理。
+    """
+    if picked.path:
+        return str(picked.path), ""
+
+    raw = picked.bytes
+    if not raw:
+        return "", "浏览器未返回文件内容，请重新选择。"
+
+    suffix = Path(picked.name or "").suffix or ".csv"
+    target = Path(tempfile.mkdtemp(prefix="moneytrace_")) / f"upload{suffix}"
+    target.write_bytes(bytes(raw))
+    return str(target), ""
 
 
 def build(page: ft.Page, state: AppState) -> ft.Control:
@@ -45,16 +65,15 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         files = await file_picker.pick_files(
             dialog_title="选择账单文件",
             allowed_extensions=["csv", "xlsx"],
+            with_data=True,
         )
         if not files:
             return
         picked = files[0]
-        selected_path.value = picked.path or picked.name
-        import_button.disabled = not bool(picked.path)
-        result_text.value = (
-            "当前环境无法获取文件路径，请在桌面或手机端导入。"
-            if not picked.path else ""
-        )
+        path, error = _materialize_picked_file(picked)
+        selected_path.value = path or (picked.name or "未选择文件")
+        import_button.disabled = not bool(path)
+        result_text.value = error
         result_text.color = EXPENSE_COLOR
         page.update()
 

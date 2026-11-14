@@ -3,6 +3,7 @@ import sqlite3
 import pytest
 
 import main
+from database.db_manager import DEFAULT_DB_PATH
 
 HEADER = (
     "交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,"
@@ -20,7 +21,7 @@ def test_arg_parser_defaults():
     assert args.file == "bill.csv"
     assert args.platform is None
     assert args.report is False
-    assert args.db == "./data/money_tracker.db"
+    assert args.db == DEFAULT_DB_PATH
 
 
 def test_invalid_platform_exits_with_code_2(monkeypatch, tmp_path):

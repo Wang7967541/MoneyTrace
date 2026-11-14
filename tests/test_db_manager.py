@@ -181,3 +181,13 @@ def test_query_bills_empty_database_keeps_columns(tmp_path):
 
     assert result.empty
     assert list(result.columns) == DBManager.COLUMNS
+
+def test_default_db_path_is_absolute_project_path():
+    from pathlib import Path
+
+    from database.db_manager import DEFAULT_DB_PATH
+
+    path = Path(DEFAULT_DB_PATH)
+    assert path.is_absolute()
+    assert path.parent.name == "data"
+    assert path.name == "money_tracker.db"

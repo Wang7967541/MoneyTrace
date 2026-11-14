@@ -5,9 +5,7 @@ from dataclasses import dataclass
 import flet as ft
 import pandas as pd
 
-from database.db_manager import DBManager
-
-DEFAULT_DB_PATH = "./data/money_tracker.db"
+from database.db_manager import DBManager, DEFAULT_DB_PATH
 
 INCOME_COLOR = ft.Colors.GREEN
 EXPENSE_COLOR = ft.Colors.RED

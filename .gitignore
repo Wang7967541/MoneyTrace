@@ -11,6 +11,9 @@ venv/
 .mypy_cache/
 .ruff_cache/
 
+# Flet 运行时存储目录
+.flet/
+
 # 本地账单数据库（含真实个人消费数据，禁止提交）
 data/*.db
 data/*.db-wal

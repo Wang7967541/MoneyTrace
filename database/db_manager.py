@@ -8,7 +8,8 @@ import pandas as pd
 from utils.exceptions import DBError
 
 
-DEFAULT_DB_PATH = "./data/money_tracker.db"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_DB_PATH = str(PROJECT_ROOT / "data" / "money_tracker.db")
 
 # ============================================================
 # bills 表结构唯一数据源

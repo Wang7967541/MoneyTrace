@@ -30,7 +30,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from database.db_manager import DBManager
+from database.db_manager import DBManager, DEFAULT_DB_PATH
 from service.bill_service import PLATFORM_LABEL, PARSER_REGISTRY, import_bill
 from service.stats_service import monthly_summary, platform_summary, summarize
 from utils.exceptions import BillParseError, DBError
@@ -55,8 +55,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     arg_parser.add_argument(
         "--db",
-        default="./data/money_tracker.db",
-        help="数据库路径，默认 ./data/money_tracker.db",
+        default=DEFAULT_DB_PATH,
+        help=f"数据库路径，默认 {DEFAULT_DB_PATH}",
     )
     arg_parser.add_argument(
         "--report",

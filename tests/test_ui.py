@@ -1,3 +1,5 @@
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import flet as ft
@@ -116,3 +118,39 @@ def test_main_builds_wide_and_narrow_layout(monkeypatch, tmp_path):
     page.on_resize(None)
 
     assert isinstance(page.controls[0], ft.Column)
+
+def test_materialize_picked_file_prefers_local_path(tmp_path):
+    from ui.pages.upload import _materialize_picked_file
+
+    picked = SimpleNamespace(
+        path=str(tmp_path / "a.csv"), bytes=None, name="a.csv"
+    )
+
+    path, error = _materialize_picked_file(picked)
+
+    assert path == str(tmp_path / "a.csv")
+    assert error == ""
+
+
+def test_materialize_picked_file_writes_bytes_to_temp():
+    from ui.pages.upload import _materialize_picked_file
+
+    content = b"header1,header2\nvalue1,value2\n"
+    picked = SimpleNamespace(path=None, bytes=content, name="bill.csv")
+
+    path, error = _materialize_picked_file(picked)
+
+    assert error == ""
+    assert path.endswith(".csv")
+    assert Path(path).read_bytes() == content
+
+
+def test_materialize_picked_file_without_path_or_bytes():
+    from ui.pages.upload import _materialize_picked_file
+
+    picked = SimpleNamespace(path=None, bytes=None, name="bill.csv")
+
+    path, error = _materialize_picked_file(picked)
+
+    assert path == ""
+    assert "未返回文件内容" in error

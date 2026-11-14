@@ -3,7 +3,7 @@ from pathlib import Path
 
 from core.parser.wechat_parser import WeChatBillParser
 from core.parser.alipay_parser import AliPayBillParser
-from database.db_manager import DBManager
+from database.db_manager import DBManager, DEFAULT_DB_PATH
 
 # 平台 -> 解析器类 的注册表
 PARSER_REGISTRY = {
@@ -18,7 +18,7 @@ PLATFORM_LABEL = {"wechat": "微信", "alipay": "支付宝"}
 def import_bill(
     file_path: str,
     platform: str = "wechat",
-    db_path: str = "./data/money_tracker.db",
+    db_path: str = DEFAULT_DB_PATH,
 ) -> dict[str, int]:
     """通用账单导入：解析任意平台账单并入库。
 
@@ -52,6 +52,6 @@ def import_bill(
 
 # ---- 兼容旧调用点：保留原名，内部转发 ----
 def import_wechat_bill(
-    file_path: str, db_path: str = "./data/money_tracker.db"
+    file_path: str, db_path: str = DEFAULT_DB_PATH
 ) -> dict[str, int]:
     return import_bill(file_path, platform="wechat", db_path=db_path)
