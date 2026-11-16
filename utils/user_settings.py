@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 
 from database.db_manager import PROJECT_ROOT
@@ -13,6 +14,9 @@ ASSET_KEYS: tuple[str, ...] = (
     "alipay_assets",
     "other_assets",
 )
+
+ASSETS_UPDATED_AT_KEY = "assets_updated_at"
+TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 def _settings_path(path: str | Path | None) -> Path:
@@ -69,6 +73,11 @@ def get_total_assets(path: str | Path | None = None) -> float:
     return round(sum(get_assets(path).values()), 2)
 
 
+def get_assets_updated_at(path: str | Path | None = None) -> str:
+    """资产基准时间（精确到秒）；未设置时返回空字符串。"""
+    return str(load_user_settings(path).get(ASSETS_UPDATED_AT_KEY) or "")
+
+
 def set_assets(
     wechat_assets: float,
     alipay_assets: float,
@@ -85,6 +94,9 @@ def set_assets(
 
     settings = load_user_settings(path)
     settings.update(values)
+    settings[ASSETS_UPDATED_AT_KEY] = datetime.now().strftime(
+        TIMESTAMP_FORMAT
+    )
     settings.pop("total_assets", None)
     save_user_settings(settings, path)
     return values

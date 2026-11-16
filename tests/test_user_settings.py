@@ -1,7 +1,10 @@
+from datetime import datetime
+
 import pytest
 
 from utils.user_settings import (
     get_assets,
+    get_assets_updated_at,
     get_total_assets,
     load_user_settings,
     save_user_settings,
@@ -64,3 +67,19 @@ def test_preserves_other_settings(tmp_path):
     assert settings["other"] == 1
     assert settings["wechat_assets"] == 1.0
     assert "total_assets" not in settings
+
+def test_set_assets_records_second_precision_timestamp(tmp_path):
+    path = tmp_path / "settings.json"
+
+    set_assets(1, 2, 3, path)
+
+    updated_at = get_assets_updated_at(path)
+    parsed = datetime.strptime(updated_at, "%Y-%m-%d %H:%M:%S")
+    assert parsed.year >= 2020
+
+
+def test_updated_at_empty_for_legacy_settings(tmp_path):
+    path = tmp_path / "settings.json"
+    save_user_settings({"total_assets": 88.0}, path)
+
+    assert get_assets_updated_at(path) == ""

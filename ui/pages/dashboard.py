@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import flet as ft
 
+from service.assets_service import calculate_current_assets
 from service.stats_service import monthly_summary, summarize
 from ui.components.common import (
     AppState,
@@ -10,7 +11,11 @@ from ui.components.common import (
     load_bills,
     quick_action_card,
 )
-from utils.user_settings import get_assets, set_assets
+from utils.user_settings import (
+    get_assets,
+    get_assets_updated_at,
+    set_assets,
+)
 
 
 def build(page: ft.Page, state: AppState) -> ft.Control:
@@ -18,7 +23,9 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
     summary = summarize(bills)
     monthly = monthly_summary(bills)
 
-    assets = get_assets()
+    base_assets = get_assets()
+    updated_at = get_assets_updated_at()
+    assets = calculate_current_assets(bills, base_assets, updated_at)
     total_assets = round(sum(assets.values()), 2)
 
     if not monthly.empty:
@@ -35,7 +42,9 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             state.navigate(key)
 
     def edit_assets(e=None) -> None:
-        values = get_assets()
+        values = calculate_current_assets(
+            bills, get_assets(), get_assets_updated_at()
+        )
         wechat_field = ft.TextField(
             label="微信资产（元）",
             value=f"{values['wechat_assets']:.2f}",
@@ -82,7 +91,18 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             ft.AlertDialog(
                 title=ft.Text("设置资产"),
                 content=ft.Column(
-                    [wechat_field, alipay_field, other_field, error_text],
+                    [
+                        wechat_field,
+                        alipay_field,
+                        other_field,
+                        error_text,
+                        ft.Text(
+                            "保存后，交易时间晚于保存时间的账单会自动增减"
+                            "对应资产；更早的账单只影响统计。",
+                            size=11,
+                            color=ft.Colors.GREY,
+                        ),
+                    ],
                     spacing=12,
                 ),
                 actions=[
