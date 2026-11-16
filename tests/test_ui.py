@@ -97,12 +97,13 @@ def test_page_build_with_empty_database(tmp_path, builder):
 
 
 def test_nav_items_have_unique_labels():
-    from ui.app import NAV_ITEMS
+    from ui.app import NAV_ITEMS, PAGE_BUILDERS
 
-    labels = [label for label, _, _ in NAV_ITEMS]
-    assert len(labels) == len(set(labels))
-    assert "概览" in labels and "上传" in labels
-    assert "AI" in labels
+    labels = [label for _, label, _ in NAV_ITEMS]
+    assert labels == ["首页", "账单", "统计", "我的"]
+    assert {"home", "bills", "stats", "mine", "upload", "ai"} <= set(
+        PAGE_BUILDERS
+    )
 
 def test_main_builds_wide_and_narrow_layout(monkeypatch, tmp_path):
     import ui.app as app

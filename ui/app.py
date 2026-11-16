@@ -8,7 +8,7 @@ if __package__ in (None, ""):
 
 import flet as ft
 
-from ui.components.common import AppState, DEFAULT_DB_PATH
+from ui.components.common import AppState, DEFAULT_DB_PATH, PAGE_BG
 from ui.pages import (
     ai_analysis,
     bill_list,
@@ -21,49 +21,65 @@ from ui.pages import (
 WIDE_BREAKPOINT = 900
 
 NAV_ITEMS = [
-    ("概览", ft.Icons.DASHBOARD, dashboard.build),
-    ("明细", ft.Icons.RECEIPT_LONG, bill_list.build),
-    ("统计", ft.Icons.BAR_CHART, statistics.build),
-    ("上传", ft.Icons.UPLOAD_FILE, upload.build),
-    ("AI", ft.Icons.SMART_TOY, ai_analysis.build),
-    ("设置", ft.Icons.SETTINGS, settings.build),
+    ("home", "首页", ft.Icons.DASHBOARD),
+    ("bills", "账单", ft.Icons.RECEIPT_LONG),
+    ("stats", "统计", ft.Icons.BAR_CHART),
+    ("mine", "我的", ft.Icons.PERSON),
 ]
+
+PAGE_BUILDERS = {
+    "home": dashboard.build,
+    "bills": bill_list.build,
+    "stats": statistics.build,
+    "mine": settings.build,
+    "upload": upload.build,
+    "ai": ai_analysis.build,
+}
+
+NAV_INDEX = {key: index for index, (key, _, _) in enumerate(NAV_ITEMS)}
 
 
 def main(page: ft.Page) -> None:
-    page.title = "钱循迹"
+    page.title = "钱寻迹"
     page.theme = ft.Theme(color_scheme_seed=ft.Colors.GREEN)
-    page.theme_mode = ft.ThemeMode.SYSTEM
+    page.theme_mode = ft.ThemeMode.LIGHT
+    page.bgcolor = PAGE_BG
     page.padding = 0
 
     state = AppState(db_path=DEFAULT_DB_PATH)
-    current = {"index": 0}
+    current = {"key": "home"}
 
-    def navigate(index: int) -> None:
-        current["index"] = index
+    def navigate(key: str) -> None:
+        current["key"] = key if key in PAGE_BUILDERS else "home"
         render()
 
+    state.navigate = navigate
+
     def render() -> None:
-        index = current["index"]
+        key = current["key"]
         width = page.width or 1200
         is_wide = width >= WIDE_BREAKPOINT
 
+        body_padding = 24 if is_wide else (0 if key == "home" else 16)
         body = ft.Container(
-            content=NAV_ITEMS[index][2](page, state),
+            content=PAGE_BUILDERS[key](page, state),
             expand=True,
-            padding=24 if is_wide else 14,
+            padding=body_padding,
         )
+        selected = NAV_INDEX.get(key, 0)
 
         if is_wide:
             rail = ft.NavigationRail(
-                selected_index=index,
+                selected_index=selected,
                 label_type=ft.NavigationRailLabelType.ALL,
                 min_width=96,
                 destinations=[
                     ft.NavigationRailDestination(icon=icon, label=label)
-                    for label, icon, _ in NAV_ITEMS
+                    for _, label, icon in NAV_ITEMS
                 ],
-                on_change=lambda e: navigate(e.control.selected_index),
+                on_change=lambda e: navigate(
+                    NAV_ITEMS[e.control.selected_index][0]
+                ),
             )
             page.controls = [
                 ft.Row(
@@ -74,13 +90,16 @@ def main(page: ft.Page) -> None:
             ]
         else:
             bar = ft.NavigationBar(
-                selected_index=index,
-                label_behavior=ft.NavigationBarLabelBehavior.ONLY_SHOW_SELECTED,
+                selected_index=selected,
+                bgcolor=ft.Colors.WHITE,
+                indicator_color=ft.Colors.GREEN_100,
                 destinations=[
                     ft.NavigationBarDestination(icon=icon, label=label)
-                    for label, icon, _ in NAV_ITEMS
+                    for _, label, icon in NAV_ITEMS
                 ],
-                on_change=lambda e: navigate(e.control.selected_index),
+                on_change=lambda e: navigate(
+                    NAV_ITEMS[e.control.selected_index][0]
+                ),
             )
             page.controls = [
                 ft.Column([body, bar], expand=True, spacing=0)

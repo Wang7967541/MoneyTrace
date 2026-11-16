@@ -3,21 +3,14 @@ from __future__ import annotations
 import flet as ft
 
 from service.stats_service import monthly_summary, summarize
-from ui.components import charts
 from ui.components.common import (
-    ACCENT_COLOR,
-    EXPENSE_COLOR,
-    INCOME_COLOR,
-    MUTED_COLOR,
     AppState,
-    bill_row,
-    empty_state,
-    format_money,
+    app_header,
+    finance_summary_card,
     load_bills,
-    metric_card,
-    page_title,
-    section_title,
+    quick_action_card,
 )
+from utils.user_settings import get_assets, set_assets
 
 
 def build(page: ft.Page, state: AppState) -> ft.Control:
@@ -25,53 +18,133 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
     summary = summarize(bills)
     monthly = monthly_summary(bills)
 
-    recent = bills.sort_values("trade_time", ascending=False).head(6)
+    assets = get_assets()
+    total_assets = round(sum(assets.values()), 2)
 
-    date_range = (
-        f'{summary["start"] or "—"} ~ {summary["end"] or "—"}'
-        if summary["count"]
-        else "暂无数据"
-    )
+    if not monthly.empty:
+        latest_month = str(monthly["month"].max())
+        latest_row = monthly[monthly["month"] == latest_month].iloc[0]
+        month_expense = float(latest_row["expense"])
+        month_income = float(latest_row["income"])
+    else:
+        month_expense = 0.0
+        month_income = 0.0
 
-    recent_controls = (
-        [bill_row(row) for _, row in recent.iterrows()]
-        if not recent.empty
-        else [empty_state("还没有账单，去「上传」页导入吧", icon=ft.Icons.UPLOAD_FILE)]
-    )
+    def go(key: str) -> None:
+        if state.navigate is not None:
+            state.navigate(key)
+
+    def edit_assets(e=None) -> None:
+        values = get_assets()
+        wechat_field = ft.TextField(
+            label="微信资产（元）",
+            value=f"{values['wechat_assets']:.2f}",
+            autofocus=True,
+        )
+        alipay_field = ft.TextField(
+            label="支付宝资产（元）",
+            value=f"{values['alipay_assets']:.2f}",
+        )
+        other_field = ft.TextField(
+            label="其他资产（元）",
+            value=f"{values['other_assets']:.2f}",
+        )
+        error_text = ft.Text("", size=11, color=ft.Colors.RED)
+
+        def close(e=None) -> None:
+            page.pop_dialog()
+            page.update()
+
+        def save(e=None) -> None:
+            try:
+                parsed = {
+                    "wechat_assets": float((wechat_field.value or "").strip()),
+                    "alipay_assets": float((alipay_field.value or "").strip()),
+                    "other_assets": float((other_field.value or "").strip()),
+                }
+            except ValueError:
+                error_text.value = "请输入有效数字"
+                page.update()
+                return
+
+            if any(value < 0 for value in parsed.values()):
+                error_text.value = "资产不能为负数"
+                page.update()
+                return
+
+            set_assets(**parsed)
+            page.pop_dialog()
+            page.update()
+            if state.navigate is not None:
+                state.navigate("home")
+
+        page.show_dialog(
+            ft.AlertDialog(
+                title=ft.Text("设置资产"),
+                content=ft.Column(
+                    [wechat_field, alipay_field, other_field, error_text],
+                    spacing=12,
+                ),
+                actions=[
+                    ft.TextButton("取消", on_click=close),
+                    ft.FilledButton("保存", on_click=save),
+                ],
+            )
+        )
 
     return ft.Column(
         [
-            page_title("概览", f"{date_range} · 数据仅保存在本地"),
-            ft.ResponsiveRow(
-                [
-                    metric_card(
-                        "总收入", format_money(summary["income"]),
-                        ft.Icons.TRENDING_UP, INCOME_COLOR,
-                    ),
-                    metric_card(
-                        "总支出", format_money(summary["expense"]),
-                        ft.Icons.TRENDING_DOWN, EXPENSE_COLOR,
-                    ),
-                    metric_card(
-                        "净额", format_money(summary["net"]),
-                        ft.Icons.ACCOUNT_BALANCE_WALLET, ACCENT_COLOR,
-                        "收入 - 支出",
-                    ),
-                    metric_card(
-                        "笔数", str(summary["count"]),
-                        ft.Icons.RECEIPT_LONG, ft.Colors.BLUE,
-                        "已去重",
-                    ),
-                ],
-                spacing=12,
-                run_spacing=12,
+            app_header(
+                page,
+                "钱寻迹",
+                on_menu=lambda e: go("mine"),
+                on_search=lambda e: go("bills"),
             ),
-            section_title("月度收支"),
-            charts.monthly_bar_chart(monthly),
-            section_title("最近账单"),
-            ft.Column(recent_controls, spacing=8),
+            ft.Container(
+                padding=ft.Padding(left=16, top=16, right=16, bottom=24),
+                content=ft.Column(
+                    [
+                        finance_summary_card(
+                            total_assets=total_assets,
+                            wechat_assets=assets["wechat_assets"],
+                            alipay_assets=assets["alipay_assets"],
+                            other_assets=assets["other_assets"],
+                            expense=month_expense,
+                            income=month_income,
+                            on_edit=edit_assets,
+                        ),
+                        ft.ResponsiveRow(
+                            [
+                                quick_action_card(
+                                    "记一笔", ft.Icons.ADD,
+                                    ft.Colors.BLUE_100, ft.Colors.BLUE,
+                                    lambda e: go("upload"),
+                                ),
+                                quick_action_card(
+                                    "账单明细", ft.Icons.RECEIPT_LONG,
+                                    ft.Colors.GREEN_100, ft.Colors.GREEN,
+                                    lambda e: go("bills"),
+                                ),
+                                quick_action_card(
+                                    "统计分析", ft.Icons.BAR_CHART,
+                                    ft.Colors.AMBER_100, ft.Colors.AMBER,
+                                    lambda e: go("stats"),
+                                ),
+                                quick_action_card(
+                                    "AI分析", ft.Icons.SMART_TOY,
+                                    ft.Colors.PURPLE_100, ft.Colors.PURPLE,
+                                    lambda e: go("ai"),
+                                ),
+                            ],
+                            spacing=12,
+                            run_spacing=12,
+                        ),
+                    ],
+                    spacing=16,
+                ),
+            ),
         ],
         scroll=ft.ScrollMode.ADAPTIVE,
         expand=True,
-        spacing=14,
+        spacing=0,
     )

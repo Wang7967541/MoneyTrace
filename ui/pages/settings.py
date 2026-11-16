@@ -94,7 +94,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
 
     return ft.Column(
         [
-            page_title("设置", "本地数据与隐私说明"),
+            page_title("我的", "本地数据与隐私说明"),
             section_title("数据存储"),
             ft.Container(
                 padding=16,

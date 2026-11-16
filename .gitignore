@@ -23,6 +23,9 @@ data/*.db-shm
 data/backups/
 data/exports/
 
+# 用户本地设置（总资产等）
+data/app_settings.json
+
 # 环境变量
 .env
 
