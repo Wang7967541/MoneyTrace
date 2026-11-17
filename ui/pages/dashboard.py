@@ -3,7 +3,7 @@ from __future__ import annotations
 import flet as ft
 
 from service.assets_service import calculate_current_assets
-from service.stats_service import monthly_summary, summarize
+
 from ui.components.common import (
     AppState,
     app_header,
@@ -20,22 +20,11 @@ from utils.user_settings import (
 
 def build(page: ft.Page, state: AppState) -> ft.Control:
     bills = load_bills(state.db_path)
-    summary = summarize(bills)
-    monthly = monthly_summary(bills)
 
     base_assets = get_assets()
     updated_at = get_assets_updated_at()
     assets = calculate_current_assets(bills, base_assets, updated_at)
     total_assets = round(sum(assets.values()), 2)
-
-    if not monthly.empty:
-        latest_month = str(monthly["month"].max())
-        latest_row = monthly[monthly["month"] == latest_month].iloc[0]
-        month_expense = float(latest_row["expense"])
-        month_income = float(latest_row["income"])
-    else:
-        month_expense = 0.0
-        month_income = 0.0
 
     def go(key: str) -> None:
         if state.navigate is not None:
@@ -129,14 +118,13 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                             wechat_assets=assets["wechat_assets"],
                             alipay_assets=assets["alipay_assets"],
                             other_assets=assets["other_assets"],
-                            expense=month_expense,
-                            income=month_income,
+                            calibration_time=updated_at,
                             on_edit=edit_assets,
                         ),
                         ft.ResponsiveRow(
                             [
                                 quick_action_card(
-                                    "记一笔", ft.Icons.ADD,
+                                    "账单导入", ft.Icons.UPLOAD_FILE,
                                     ft.Colors.BLUE_100, ft.Colors.BLUE,
                                     lambda e: go("upload"),
                                 ),

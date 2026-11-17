@@ -112,9 +112,7 @@ def finance_summary_card(
     wechat_assets: float,
     alipay_assets: float,
     other_assets: float,
-    expense: float,
-    income: float,
-    month_label: str = "本月",
+    calibration_time: str = "",
     on_edit: Callable | None = None,
 ) -> ft.Control:
     """青绿到蓝色的渐变财务摘要卡。"""
@@ -155,16 +153,15 @@ def finance_summary_card(
                             [
                                 _asset_metric("微信资产", wechat_assets, on_edit),
                                 _asset_metric("支付宝资产", alipay_assets, on_edit),
-                                _asset_metric("其他资产", other_assets, on_edit),
                             ],
                             spacing=8,
                         ),
                         ft.Row(
                             [
-                                _finance_metric(f"{month_label}支出", expense),
-                                _finance_metric(f"{month_label}收入", income),
+                                _asset_metric("其他资产", other_assets, on_edit),
+                                _calibration_metric(calibration_time),
                             ],
-                            spacing=28,
+                            spacing=8,
                         ),
                     ],
                     spacing=12,
@@ -215,22 +212,30 @@ def _asset_metric(label: str, value: float, on_click=None) -> ft.Control:
     )
 
 
-def _finance_metric(label: str, value: float) -> ft.Control:
-    return ft.Column(
-        [
-            ft.Text(
-                label,
-                size=11,
-                color=ft.Colors.with_opacity(0.8, ft.Colors.WHITE),
-            ),
-            ft.Text(
-                format_money(value),
-                size=15,
-                weight=ft.FontWeight.W_600,
-                color=ft.Colors.WHITE,
-            ),
-        ],
-        spacing=2,
+def _calibration_metric(value: str) -> ft.Control:
+    display = value.replace(" ", "\n", 1) if value else "未校准"
+    return ft.Container(
+        expand=True,
+        content=ft.Column(
+            [
+                ft.Text(
+                    "校准时间",
+                    size=10,
+                    color=ft.Colors.with_opacity(0.8, ft.Colors.WHITE),
+                    max_lines=1,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                ),
+                ft.Text(
+                    display,
+                    size=11,
+                    weight=ft.FontWeight.W_600,
+                    color=ft.Colors.WHITE,
+                    max_lines=2,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                ),
+            ],
+            spacing=2,
+        ),
     )
 
 

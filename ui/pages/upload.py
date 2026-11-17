@@ -109,7 +109,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
 
     return ft.Column(
         [
-            page_title("上传账单", "支持微信 / 支付宝导出的 CSV、XLSX"),
+            page_title("账单导入", "支持微信 / 支付宝导出的 CSV、XLSX"),
             ft.Container(
                 padding=16,
                 border_radius=12,
