@@ -128,7 +128,7 @@ def test_main_builds_wide_and_narrow_layout(monkeypatch, tmp_path):
     page.width = 400
     page.on_resize(None)
 
-    assert isinstance(page.controls[0], ft.Stack)
+    assert isinstance(page.controls[0], ft.Column)
 
 def test_materialize_picked_file_prefers_local_path(tmp_path):
     from ui.pages.upload import _materialize_picked_file

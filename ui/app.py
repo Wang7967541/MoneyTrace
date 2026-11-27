@@ -40,6 +40,95 @@ PAGE_BUILDERS = {
 
 NAV_INDEX = {key: index for index, (key, _, _) in enumerate(NAV_ITEMS)}
 
+MOBILE_NAV_ITEMS = [
+    ("home", "首页", ft.Icons.DASHBOARD),
+    ("bills", "账单", ft.Icons.RECEIPT_LONG),
+    ("add", "记一笔", ft.Icons.ADD),
+    ("stats", "统计", ft.Icons.BAR_CHART),
+    ("mine", "我的", ft.Icons.PERSON),
+]
+
+ICON_BOX_SIZE = 54
+
+
+def _mobile_nav_item(
+    key: str,
+    label: str,
+    icon: ft.IconData,
+    selected_key: str,
+    on_tap,
+) -> ft.Control:
+    is_add = key == "add"
+    is_selected = key == selected_key
+
+    if is_add:
+        color = WARM_GOLD
+        icon_control = ft.Container(
+            width=ICON_BOX_SIZE,
+            height=ICON_BOX_SIZE,
+            border_radius=ICON_BOX_SIZE / 2,
+            bgcolor=WARM_GOLD,
+            alignment=ft.Alignment.CENTER,
+            shadow=ft.BoxShadow(
+                blur_radius=8,
+                spread_radius=0,
+                color=ft.Colors.with_opacity(0.25, ft.Colors.AMBER),
+                offset=ft.Offset(0, 2),
+            ),
+            content=ft.Icon(ft.Icons.ADD, color=ft.Colors.WHITE, size=28),
+        )
+    else:
+        color = ft.Colors.GREEN if is_selected else ft.Colors.GREY
+        icon_control = ft.Container(
+            width=ICON_BOX_SIZE,
+            height=ICON_BOX_SIZE,
+            alignment=ft.Alignment.CENTER,
+            content=ft.Icon(icon, size=24, color=color),
+        )
+
+    return ft.Container(
+        expand=True,
+        on_click=lambda e: on_tap(key),
+        content=ft.Column(
+            [
+                icon_control,
+                ft.Text(
+                    label,
+                    size=10,
+                    color=color,
+                    weight=(
+                        ft.FontWeight.W_600
+                        if (is_selected or is_add)
+                        else ft.FontWeight.NORMAL
+                    ),
+                    text_align=ft.TextAlign.CENTER,
+                ),
+            ],
+            spacing=2,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+    )
+
+
+def _mobile_nav_bar(selected_key: str, on_tap) -> ft.Control:
+    return ft.Container(
+        bgcolor=ft.Colors.WHITE,
+        padding=ft.Padding(left=4, top=6, right=4, bottom=8),
+        shadow=ft.BoxShadow(
+            blur_radius=10,
+            spread_radius=0,
+            color=ft.Colors.with_opacity(0.06, ft.Colors.BLACK),
+            offset=ft.Offset(0, -2),
+        ),
+        content=ft.Row(
+            [
+                _mobile_nav_item(key, label, icon, selected_key, on_tap)
+                for key, label, icon in MOBILE_NAV_ITEMS
+            ],
+            spacing=0,
+        ),
+    )
+
 
 def main(page: ft.Page) -> None:
     page.title = "钱寻迹"
@@ -93,61 +182,11 @@ def main(page: ft.Page) -> None:
                 )
             ]
         else:
-            bar = ft.NavigationBar(
-                selected_index=selected,
-                bgcolor=ft.Colors.WHITE,
-                indicator_color=ft.Colors.GREEN_100,
-                destinations=[
-                    ft.NavigationBarDestination(icon=icon, label=label)
-                    for _, label, icon in NAV_ITEMS
-                ],
-                on_change=lambda e: navigate(
-                    NAV_ITEMS[e.control.selected_index][0]
-                ),
-            )
-            add_fab = ft.Container(
-                width=62,
-                height=62,
-                border_radius=31,
-                bgcolor=WARM_GOLD,
-                alignment=ft.Alignment.CENTER,
-                shadow=ft.BoxShadow(
-                    blur_radius=18,
-                    spread_radius=2,
-                    color=ft.Colors.with_opacity(0.35, ft.Colors.AMBER),
-                    offset=ft.Offset(0, 6),
-                ),
-                on_click=lambda e: navigate("add"),
-                content=ft.Icon(
-                    ft.Icons.ADD, color=ft.Colors.WHITE, size=32
-                ),
-            )
-            fab_group = ft.Column(
-                [
-                    add_fab,
-                    ft.Text(
-                        "记一笔",
-                        size=10,
-                        weight=ft.FontWeight.W_600,
-                        color=WARM_GOLD,
-                    ),
-                ],
-                spacing=2,
-                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-            )
             page.controls = [
-                ft.Stack(
-                    [
-                        ft.Column([body, bar], expand=True, spacing=0),
-                        ft.Container(
-                            left=0,
-                            right=0,
-                            bottom=8,
-                            alignment=ft.Alignment.BOTTOM_CENTER,
-                            content=fab_group,
-                        ),
-                    ],
+                ft.Column(
+                    [body, _mobile_nav_bar(key, navigate)],
                     expand=True,
+                    spacing=0,
                 )
             ]
 
