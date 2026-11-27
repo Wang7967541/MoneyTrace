@@ -8,8 +8,9 @@ if __package__ in (None, ""):
 
 import flet as ft
 
-from ui.components.common import AppState, DEFAULT_DB_PATH, PAGE_BG
+from ui.components.common import AppState, DEFAULT_DB_PATH, PAGE_BG, WARM_GOLD
 from ui.pages import (
+    add_record,
     ai_analysis,
     bill_list,
     dashboard,
@@ -34,6 +35,7 @@ PAGE_BUILDERS = {
     "mine": settings.build,
     "upload": upload.build,
     "ai": ai_analysis.build,
+    "add": add_record.build,
 }
 
 NAV_INDEX = {key: index for index, (key, _, _) in enumerate(NAV_ITEMS)}
@@ -60,7 +62,9 @@ def main(page: ft.Page) -> None:
         width = page.width or 1200
         is_wide = width >= WIDE_BREAKPOINT
 
-        body_padding = 24 if is_wide else (0 if key == "home" else 16)
+        body_padding = 24 if is_wide else (
+            0 if key in ("home", "add") else 16
+        )
         body = ft.Container(
             content=PAGE_BUILDERS[key](page, state),
             expand=True,
@@ -101,8 +105,50 @@ def main(page: ft.Page) -> None:
                     NAV_ITEMS[e.control.selected_index][0]
                 ),
             )
+            add_fab = ft.Container(
+                width=62,
+                height=62,
+                border_radius=31,
+                bgcolor=WARM_GOLD,
+                alignment=ft.Alignment.CENTER,
+                shadow=ft.BoxShadow(
+                    blur_radius=18,
+                    spread_radius=2,
+                    color=ft.Colors.with_opacity(0.35, ft.Colors.AMBER),
+                    offset=ft.Offset(0, 6),
+                ),
+                on_click=lambda e: navigate("add"),
+                content=ft.Icon(
+                    ft.Icons.ADD, color=ft.Colors.WHITE, size=32
+                ),
+            )
+            fab_group = ft.Column(
+                [
+                    add_fab,
+                    ft.Text(
+                        "记一笔",
+                        size=10,
+                        weight=ft.FontWeight.W_600,
+                        color=WARM_GOLD,
+                    ),
+                ],
+                spacing=2,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            )
             page.controls = [
-                ft.Column([body, bar], expand=True, spacing=0)
+                ft.Stack(
+                    [
+                        ft.Column([body, bar], expand=True, spacing=0),
+                        ft.Container(
+                            left=0,
+                            right=0,
+                            bottom=8,
+                            alignment=ft.Alignment.BOTTOM_CENTER,
+                            content=fab_group,
+                        ),
+                    ],
+                    expand=True,
+                )
             ]
 
         page.update()

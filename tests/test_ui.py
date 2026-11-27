@@ -15,7 +15,15 @@ from ui.components.common import (
     format_signed_money,
     metric_card,
 )
-from ui.pages import ai_analysis, bill_list, dashboard, settings, statistics, upload
+from ui.pages import (
+    add_record,
+    ai_analysis,
+    bill_list,
+    dashboard,
+    settings,
+    statistics,
+    upload,
+)
 
 
 def _bill_row_series():
@@ -85,6 +93,7 @@ def test_monthly_bar_chart_with_data():
         settings.build,
         ai_analysis.build,
         upload.build,
+        add_record.build,
     ],
 )
 def test_page_build_with_empty_database(tmp_path, builder):
@@ -119,7 +128,7 @@ def test_main_builds_wide_and_narrow_layout(monkeypatch, tmp_path):
     page.width = 400
     page.on_resize(None)
 
-    assert isinstance(page.controls[0], ft.Column)
+    assert isinstance(page.controls[0], ft.Stack)
 
 def test_materialize_picked_file_prefers_local_path(tmp_path):
     from ui.pages.upload import _materialize_picked_file

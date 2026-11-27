@@ -36,3 +36,4 @@ Thumbs.db
 # IDE / 工具本地配置
 .idea/
 .codeartsdoer/
+.security/
