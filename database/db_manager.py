@@ -377,17 +377,33 @@ class DBManager:
             return f"{value} 23:59:59" if end_of_day else f"{value} 00:00:00"
         return value
 
-    def query_drafts(self) -> pd.DataFrame:
-        """查询速记草稿，按交易时间倒序。"""
+    def query_drafts(self, limit: int | None = None) -> pd.DataFrame:
+        """查询速记草稿，最新添加的排在最前（id 倒序）。"""
         sql = (
             f"SELECT {', '.join(self.DRAFT_COLUMNS)} FROM quick_drafts "
-            "ORDER BY trade_time DESC;"
+            "ORDER BY id DESC"
         )
+        if limit:
+            sql += f" LIMIT {int(limit)}"
+        sql += ";"
         conn = self.connect()
         try:
             return pd.read_sql_query(sql, conn)
         except (sqlite3.Error, pd.errors.DatabaseError) as exc:
             raise DBError(f"速记草稿查询失败: {exc}") from exc
+
+    def delete_draft(self, transaction_id: str) -> int:
+        """删除一条速记草稿，返回受影响行数。"""
+        conn = self.connect()
+        try:
+            with conn:
+                cursor = conn.execute(
+                    "DELETE FROM quick_drafts WHERE transaction_id = ?;",
+                    (str(transaction_id),),
+                )
+            return cursor.rowcount
+        except sqlite3.Error as exc:
+            raise DBError(f"速记草稿删除失败: {exc}") from exc
 
     def update_categories(self, mapping: dict[str, str]) -> int:
         """批量更新账单分类，返回提交的条数。

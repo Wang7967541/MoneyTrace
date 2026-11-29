@@ -14,12 +14,14 @@ from core.classifier.rule_classifier import classify_record
 from database.db_manager import DBManager
 from ui.components.common import (
     BRAND_START,
+    BRAND_END,
     EXPENSE_COLOR,
     INCOME_COLOR,
     MUTED_COLOR,
     TEXT_PRIMARY,
     WARM_GOLD,
     AppState,
+    bill_row,
 )
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -91,11 +93,24 @@ def build_manual_record(
     return record
 
 
-def get_latest_draft(db_path: str):
-    """查询最近一笔速记草稿，没有则返回 None。"""
+def get_recent_drafts(db_path: str, limit: int = 10) -> pd.DataFrame:
+    """查询最近速记草稿，最新添加的排在最前，并补齐账单行所需字段。"""
     with DBManager(db_path) as db:
         db.init_table()
-        drafts = db.query_drafts()
+        drafts = db.query_drafts(limit=limit)
+    if drafts.empty:
+        return drafts
+
+    drafts = drafts.copy()
+    drafts["trade_type"] = "速记草稿"
+    drafts["counterparty"] = drafts["category"].fillna("").astype(str)
+    drafts["goods_description"] = drafts["remark"].fillna("").astype(str)
+    return drafts
+
+
+def get_latest_draft(db_path: str):
+    """查询最近一笔速记草稿，没有则返回 None。"""
+    drafts = get_recent_drafts(db_path, limit=1)
     if drafts.empty:
         return None
     return drafts.iloc[0]
@@ -210,75 +225,145 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         style=ft.ButtonStyle(bgcolor=WARM_GOLD, color=ft.Colors.WHITE),
     )
 
-    recent_amount = ft.Text("", size=16, weight=ft.FontWeight.BOLD)
-    recent_detail = ft.Text(
-        "暂无速记草稿", size=12, color=MUTED_COLOR
-    )
-    recent_remark = ft.Text(
-        "",
-        size=11,
-        color=MUTED_COLOR,
-        max_lines=1,
-        overflow=ft.TextOverflow.ELLIPSIS,
-    )
+    recent_list = ft.Column(spacing=8)
+    ACTION_WIDTH = 144
+    ROW_HEIGHT = 60
+
+    def remove_draft(draft: pd.Series) -> None:
+        try:
+            with DBManager(state.db_path) as db:
+                db.init_table()
+                db.delete_draft(str(draft.get("transaction_id") or ""))
+        except Exception as exc:
+            result_text.value = f"删除失败：{exc}"
+            result_text.color = EXPENSE_COLOR
+        else:
+            result_text.value = "已删除草稿"
+            result_text.color = MUTED_COLOR
+            refresh_recent()
+        page.update()
+
+    def do_import_draft(draft: pd.Series) -> None:
+        record = {
+            "transaction_id": str(draft.get("transaction_id") or ""),
+            "trade_time": str(draft.get("trade_time") or ""),
+            "trade_type": "速记草稿",
+            "counterparty": str(draft.get("category") or ""),
+            "counterparty_account": "",
+            "goods_description": "",
+            "income_expense": str(draft.get("income_expense") or ""),
+            "amount": float(draft.get("amount") or 0),
+            "payment_method": "",
+            "trade_status": "已记账",
+            "merchant_id": "",
+            "remark": str(draft.get("remark") or ""),
+            "category": str(draft.get("category") or ""),
+            "platform": str(draft.get("platform") or "其他"),
+        }
+        page.pop_dialog()
+        try:
+            with DBManager(state.db_path) as db:
+                db.init_table()
+                stats = db.insert_bills(pd.DataFrame([record]))
+                if stats["inserted"]:
+                    db.delete_draft(record["transaction_id"])
+        except Exception as exc:
+            result_text.value = f"导入失败：{exc}"
+            result_text.color = EXPENSE_COLOR
+        else:
+            if stats["inserted"]:
+                result_text.value = "已导入正式账单"
+                result_text.color = INCOME_COLOR
+                refresh_recent()
+            else:
+                result_text.value = "该草稿已存在于正式账单"
+                result_text.color = MUTED_COLOR
+        page.update()
+
+    def ask_import_draft(draft: pd.Series) -> None:
+        page.show_dialog(
+            ft.AlertDialog(
+                title=ft.Text("是否导入正式账单？"),
+                content=ft.Text(
+                    "导入后该草稿将转为正式账单，参与统计和资产计算，"
+                    "并从草稿中移除。",
+                    size=13,
+                ),
+                actions=[
+                    ft.TextButton(
+                        "否",
+                        on_click=lambda e: (page.pop_dialog(), page.update()),
+                    ),
+                    ft.FilledButton(
+                        "是",
+                        on_click=lambda e: do_import_draft(draft),
+                        style=ft.ButtonStyle(
+                            bgcolor=WARM_GOLD, color=ft.Colors.WHITE
+                        ),
+                    ),
+                ],
+            )
+        )
+
+    def draft_swipe_row(draft: pd.Series) -> ft.Control:
+        avail = max(260, (page.width or 400) - 40)
+
+        card = ft.Container(width=avail, content=bill_row(draft))
+        add_btn = ft.Container(
+            width=ACTION_WIDTH / 2,
+            height=ROW_HEIGHT,
+            bgcolor="#1E90FF",
+            alignment=ft.Alignment.CENTER,
+            on_click=lambda e: ask_import_draft(draft),
+            content=ft.Text("添加", size=12, color=ft.Colors.WHITE),
+        )
+        del_btn = ft.Container(
+            width=ACTION_WIDTH / 2,
+            height=ROW_HEIGHT,
+            bgcolor="#E74C3C",
+            alignment=ft.Alignment.CENTER,
+            on_click=lambda e: remove_draft(draft),
+            content=ft.Text("删除", size=12, color=ft.Colors.WHITE),
+        )
+        scroller = ft.Row(
+            [card, add_btn, del_btn],
+            spacing=0,
+            height=ROW_HEIGHT,
+            scroll=ft.ScrollMode.HIDDEN,
+        )
+        return ft.Container(
+            width=avail,
+            height=ROW_HEIGHT,
+            content=scroller,
+        )
 
     def refresh_recent() -> None:
         try:
-            record = get_latest_draft(state.db_path)
+            drafts = get_recent_drafts(state.db_path, limit=10)
         except Exception:
-            record = None
+            drafts = None
 
-        if record is None:
-            recent_amount.value = ""
-            recent_detail.value = "暂无速记草稿"
-            recent_detail.color = MUTED_COLOR
-            recent_remark.value = ""
-            recent_remark.visible = False
+        if drafts is None or drafts.empty:
+            recent_list.controls = [
+                ft.Text("暂无速记草稿", size=12, color=MUTED_COLOR)
+            ]
             return
 
-        is_income = str(record.get("income_expense") or "") == "收入"
-        color = INCOME_COLOR if is_income else EXPENSE_COLOR
-        sign = "+" if is_income else "-"
-        recent_amount.value = (
-            f"{sign}¥{float(record.get('amount') or 0):,.2f}"
-        )
-        recent_amount.color = color
-        recent_detail.value = (
-            f'{record.get("category") or "未分类"} · '
-            f'{record.get("trade_time") or ""}'
-        )
-        recent_detail.color = MUTED_COLOR
-        remark = str(record.get("remark") or "").strip()
-        recent_remark.value = remark
-        recent_remark.visible = bool(remark)
+        recent_list.controls = [
+            draft_swipe_row(row) for _, row in drafts.iterrows()
+        ]
 
-    recent_card = ft.Container(
-        padding=ft.Padding(left=14, top=12, right=14, bottom=12),
-        border_radius=12,
-        bgcolor=ft.Colors.WHITE,
-        content=ft.Column(
-            [
-                ft.Row(
-                    [
-                        ft.Text(
-                            "最近记的一笔（草稿）",
-                            size=12,
-                            color=MUTED_COLOR,
-                        ),
-                        ft.Container(expand=True),
-                        recent_amount,
-                    ],
-                ),
-                recent_detail,
-                recent_remark,
-                ft.Text(
-                    "速记草稿不进入正式账单，不影响统计与资产。",
-                    size=10,
-                    color=MUTED_COLOR,
-                ),
-            ],
-            spacing=6,
-        ),
+    recent_card = ft.Column(
+        [
+            ft.Text("最近记的草稿（左滑展开）", size=12, color=MUTED_COLOR),
+            recent_list,
+            ft.Text(
+                "速记草稿不进入正式账单，不影响统计与资产。",
+                size=10,
+                color=MUTED_COLOR,
+            ),
+        ],
+        spacing=10,
     )
 
     refresh_recent()
