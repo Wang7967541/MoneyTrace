@@ -26,6 +26,8 @@ TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 DISPLAY_TIME_FORMAT = "%Y-%m-%d %H:%M"
 LINE_COLOR = "#E5E7EB"
 DEFAULT_EXPENSE_CATEGORY = "餐饮美食"
+DEFAULT_PLATFORM = "其他"
+PLATFORM_CHOICES = ("微信", "支付宝", "其他")
 FIELD_HEIGHT = 40
 FIELD_TOP_GAP = 14
 LINE_GAP = 8
@@ -62,6 +64,7 @@ def build_manual_record(
     remark: str,
     trade_time: str,
     category: str = "",
+    platform: str = "手动",
 ) -> dict:
     """构造一条手动记账记录；未选分类时按备注自动推断。"""
     record = {
@@ -81,21 +84,21 @@ def build_manual_record(
         "merchant_id": "",
         "remark": remark.strip(),
         "category": category.strip(),
-        "platform": "手动",
+        "platform": platform,
     }
     if not record["category"]:
         record["category"] = classify_record(record)
     return record
 
 
-def get_latest_manual_bill(db_path: str):
-    """查询最近一笔手动记账，没有则返回 None。"""
+def get_latest_draft(db_path: str):
+    """查询最近一笔速记草稿，没有则返回 None。"""
     with DBManager(db_path) as db:
         db.init_table()
-        bills = db.query_bills(platform="手动")
-    if bills.empty:
+        drafts = db.query_drafts()
+    if drafts.empty:
         return None
-    return bills.sort_values("trade_time", ascending=False).iloc[0]
+    return drafts.iloc[0]
 
 
 def _field_block(
@@ -128,18 +131,21 @@ def _field_block(
 def build(page: ft.Page, state: AppState) -> ft.Control:
     selected_type = {"value": "支出"}
     selected_category = {"value": DEFAULT_EXPENSE_CATEGORY}
+    selected_platform = {"value": DEFAULT_PLATFORM}
     form_state = {
         "支出": {
             "amount": "0.00",
             "category": DEFAULT_EXPENSE_CATEGORY,
             "remark": "",
             "time": _now_text(),
+            "platform": DEFAULT_PLATFORM,
         },
         "收入": {
             "amount": "0.00",
             "category": "",
             "remark": "",
             "time": _now_text(),
+            "platform": DEFAULT_PLATFORM,
         },
     }
 
@@ -167,6 +173,12 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
 
     category_text = ft.Text(
         DEFAULT_EXPENSE_CATEGORY,
+        size=13,
+        color=TEXT_PRIMARY,
+        expand=True,
+    )
+    platform_text = ft.Text(
+        DEFAULT_PLATFORM,
         size=13,
         color=TEXT_PRIMARY,
         expand=True,
@@ -200,7 +212,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
 
     recent_amount = ft.Text("", size=16, weight=ft.FontWeight.BOLD)
     recent_detail = ft.Text(
-        "暂无手动记账记录", size=12, color=MUTED_COLOR
+        "暂无速记草稿", size=12, color=MUTED_COLOR
     )
     recent_remark = ft.Text(
         "",
@@ -212,13 +224,13 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
 
     def refresh_recent() -> None:
         try:
-            record = get_latest_manual_bill(state.db_path)
+            record = get_latest_draft(state.db_path)
         except Exception:
             record = None
 
         if record is None:
             recent_amount.value = ""
-            recent_detail.value = "暂无手动记账记录"
+            recent_detail.value = "暂无速记草稿"
             recent_detail.color = MUTED_COLOR
             recent_remark.value = ""
             recent_remark.visible = False
@@ -248,13 +260,22 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             [
                 ft.Row(
                     [
-                        ft.Text("最近记的一笔", size=12, color=MUTED_COLOR),
+                        ft.Text(
+                            "最近记的一笔（草稿）",
+                            size=12,
+                            color=MUTED_COLOR,
+                        ),
                         ft.Container(expand=True),
                         recent_amount,
                     ],
                 ),
                 recent_detail,
                 recent_remark,
+                ft.Text(
+                    "速记草稿不进入正式账单，不影响统计与资产。",
+                    size=10,
+                    color=MUTED_COLOR,
+                ),
             ],
             spacing=6,
         ),
@@ -325,6 +346,38 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             )
         )
 
+    def open_platform_dialog(e=None) -> None:
+        def pick(platform: str) -> None:
+            selected_platform["value"] = platform
+            platform_text.value = platform
+            platform_text.color = TEXT_PRIMARY
+            page.pop_dialog()
+            page.update()
+
+        page.show_dialog(
+            ft.AlertDialog(
+                title=ft.Text("选择平台"),
+                content=ft.Container(
+                    width=280,
+                    content=ft.Column(
+                        [
+                            ft.Container(
+                                on_click=lambda e, p=platform: pick(p),
+                                padding=ft.Padding(
+                                    left=8, top=10, right=8, bottom=10
+                                ),
+                                content=ft.Text(
+                                    platform, size=14, color=TEXT_PRIMARY
+                                ),
+                            )
+                            for platform in PLATFORM_CHOICES
+                        ],
+                        spacing=0,
+                    ),
+                ),
+            )
+        )
+
     def refresh_type_styles() -> None:
         is_expense = selected_type["value"] == "支出"
 
@@ -359,6 +412,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             "category": selected_category["value"],
             "remark": remark_field.value or "",
             "time": time_field.value or "",
+            "platform": selected_platform["value"],
         }
 
     def load_form(value: str) -> None:
@@ -371,6 +425,8 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         )
         remark_field.value = data["remark"]
         time_field.value = data["time"] or _now_text()
+        selected_platform["value"] = data["platform"]
+        platform_text.value = data["platform"] or DEFAULT_PLATFORM
 
     def choose_type(value: str) -> None:
         if value == selected_type["value"]:
@@ -384,6 +440,57 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
     def go_home(e=None) -> None:
         if state.navigate is not None:
             state.navigate("home")
+
+    def reset_form() -> None:
+        current_type = selected_type["value"]
+        default_category = (
+            DEFAULT_EXPENSE_CATEGORY if current_type == "支出" else ""
+        )
+        form_state[current_type] = {
+            "amount": "0.00",
+            "category": default_category,
+            "remark": "",
+            "time": _now_text(),
+            "platform": DEFAULT_PLATFORM,
+        }
+        amount_field.value = "0.00"
+        remark_field.value = ""
+        time_field.value = _now_text()
+        selected_category["value"] = default_category
+        category_text.value = default_category or "选择分类"
+        category_text.color = (
+            TEXT_PRIMARY if default_category else MUTED_COLOR
+        )
+        selected_platform["value"] = DEFAULT_PLATFORM
+        platform_text.value = DEFAULT_PLATFORM
+
+    def persist(record: dict, to_bills: bool) -> None:
+        page.pop_dialog()
+        try:
+            with DBManager(state.db_path) as db:
+                db.init_table()
+                if to_bills:
+                    stats = db.insert_bills(pd.DataFrame([record]))
+                else:
+                    stats = db.insert_drafts(pd.DataFrame([record]))
+        except Exception as exc:
+            result_text.value = f"保存失败：{exc}"
+            result_text.color = EXPENSE_COLOR
+            page.update()
+            return
+
+        if stats["inserted"]:
+            result_text.value = (
+                "已导入正式账单" if to_bills else "已保存速记草稿"
+            )
+            result_text.color = INCOME_COLOR
+            reset_form()
+            refresh_recent()
+        else:
+            result_text.value = "保存失败：记录重复或无效"
+            result_text.color = EXPENSE_COLOR
+
+        page.update()
 
     def save(e=None) -> None:
         try:
@@ -414,45 +521,35 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             remark=remark_field.value or "",
             trade_time=trade_time,
             category=selected_category["value"],
+            platform=selected_platform["value"],
         )
 
-        try:
-            with DBManager(state.db_path) as db:
-                db.init_table()
-                stats = db.insert_bills(pd.DataFrame([record]))
-        except Exception as exc:
-            result_text.value = f"保存失败：{exc}"
-            result_text.color = EXPENSE_COLOR
-        else:
-            if stats["inserted"]:
-                result_text.value = "已记一笔"
-                result_text.color = INCOME_COLOR
-                current_type = selected_type["value"]
-                default_category = (
-                    DEFAULT_EXPENSE_CATEGORY
-                    if current_type == "支出"
-                    else ""
-                )
-                form_state[current_type] = {
-                    "amount": "0.00",
-                    "category": default_category,
-                    "remark": "",
-                    "time": _now_text(),
-                }
-                amount_field.value = "0.00"
-                remark_field.value = ""
-                time_field.value = _now_text()
-                selected_category["value"] = default_category
-                category_text.value = default_category or "选择分类"
-                category_text.color = (
-                    TEXT_PRIMARY if default_category else MUTED_COLOR
-                )
-                refresh_recent()
-            else:
-                result_text.value = "保存失败：记录重复或无效"
-                result_text.color = EXPENSE_COLOR
+        page.show_dialog(
+            ft.AlertDialog(
+                title=ft.Text("是否导入正式账单？"),
+                content=ft.Text(
+                    "选择「是」导入正式账单，参与统计和资产计算；"
+                    "选择「否」仅保存为速记草稿。",
+                    size=13,
+                ),
+                actions=[
+                    ft.TextButton(
+                        "否",
+                        on_click=lambda e: persist(record, False),
+                    ),
+                    ft.FilledButton(
+                        "是",
+                        on_click=lambda e: persist(record, True),
+                        style=ft.ButtonStyle(
+                            bgcolor=WARM_GOLD,
+                            color=ft.Colors.WHITE,
+                        ),
+                    ),
+],
+            )
+        )
 
-        page.update()
+    save_button.on_click = save
 
     type_row = ft.Row(
         [
@@ -527,6 +624,39 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         ),
     )
 
+    platform_block = ft.Container(
+        padding=ft.Padding(left=0, top=FIELD_TOP_GAP, right=0, bottom=0),
+        on_click=open_platform_dialog,
+        content=ft.Column(
+            [
+                ft.Container(
+                    height=FIELD_HEIGHT,
+                    alignment=ft.Alignment.CENTER_LEFT,
+                    content=ft.Row(
+                        [
+                            ft.Icon(
+                                ft.Icons.ACCOUNT_BALANCE_WALLET,
+                                size=18,
+                                color=MUTED_COLOR,
+                            ),
+                            ft.Text("平台：", size=13, color=MUTED_COLOR),
+                            platform_text,
+                            ft.Icon(
+                                ft.Icons.KEYBOARD_ARROW_DOWN,
+                                size=18,
+                                color=MUTED_COLOR,
+                            ),
+                        ],
+                        spacing=8,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                ),
+                ft.Container(height=1, bgcolor=LINE_COLOR),
+            ],
+            spacing=LINE_GAP,
+        ),
+    )
+
     time_block = _field_block(ft.Icons.SCHEDULE, "时间", time_field)
     remark_block = _field_block(ft.Icons.EDIT_NOTE, "备注", remark_field)
 
@@ -566,6 +696,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                             content=amount_block,
                         ),
                         category_block,
+                        platform_block,
                         time_block,
                         remark_block,
                         ft.Container(

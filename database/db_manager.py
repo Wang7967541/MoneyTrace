@@ -37,6 +37,25 @@ BILL_SCHEMA: dict[str, str] = {
 # 业务字段（解析器输出 / 入库 / 查询用），排除 id 与 created_at
 BILL_COLUMNS: list[str] = [k for k in BILL_SCHEMA if k not in ("id", "created_at")]
 
+# ============================================================
+# quick_drafts 速记草稿表：仅保存「记一笔」写入的账单
+#   不参与 bills 的统计与资产计算
+# ============================================================
+DRAFT_SCHEMA: dict[str, str] = {
+    "id":             "INTEGER PRIMARY KEY AUTOINCREMENT",
+    "transaction_id": "TEXT UNIQUE NOT NULL",
+    "trade_time":     "DATETIME NOT NULL",
+    "income_expense": "TEXT NOT NULL",
+    "amount":         "REAL NOT NULL",
+    "category":       "TEXT",
+    "platform":       "TEXT",
+    "remark":         "TEXT",
+    "created_at":     "DATETIME DEFAULT CURRENT_TIMESTAMP",
+}
+DRAFT_COLUMNS: list[str] = [
+    k for k in DRAFT_SCHEMA if k not in ("id", "created_at")
+]
+
 # ALTER TABLE ADD COLUMN 不支持的关键字（命中即拒绝自动迁移，改人工处理）
 _ALTER_FORBIDDEN = ("PRIMARY KEY", "UNIQUE", "NOT NULL", "CURRENT_TIMESTAMP")
 
@@ -53,11 +72,18 @@ class DBManager:
 
     COLUMNS: list[str] = BILL_COLUMNS
     SCHEMA: dict[str, str] = BILL_SCHEMA
+    DRAFT_COLUMNS: list[str] = DRAFT_COLUMNS
+    DRAFT_SCHEMA: dict[str, str] = DRAFT_SCHEMA
 
     CREATE_INDEX_SQL = [
         "CREATE INDEX IF NOT EXISTS idx_bills_trade_time ON bills(trade_time);",
         "CREATE INDEX IF NOT EXISTS idx_bills_platform ON bills(platform);",
         "CREATE INDEX IF NOT EXISTS idx_bills_category ON bills(category);",
+    ]
+
+    CREATE_DRAFT_INDEX_SQL = [
+        "CREATE INDEX IF NOT EXISTS idx_drafts_trade_time "
+        "ON quick_drafts(trade_time);",
     ]
 
     _CHUNK_SIZE = 500
@@ -117,9 +143,13 @@ class DBManager:
         try:
             with conn:
                 conn.execute(self._build_create_sql())
+                conn.execute(self._build_draft_create_sql())
             self._migrate_schema(conn)
             with conn:
                 for sql in self.CREATE_INDEX_SQL:
+                    conn.execute(sql)
+            with conn:
+                for sql in self.CREATE_DRAFT_INDEX_SQL:
                     conn.execute(sql)
         except sqlite3.Error as exc:
             raise DBError(f"建表/迁移失败: {exc}") from exc
@@ -128,6 +158,15 @@ class DBManager:
     def _build_create_sql(cls) -> str:
         body = ",\n        ".join(f"{name} {ddl}" for name, ddl in cls.SCHEMA.items())
         return f"CREATE TABLE IF NOT EXISTS bills (\n        {body}\n    );"
+
+    @classmethod
+    def _build_draft_create_sql(cls) -> str:
+        body = ",\n        ".join(
+            f"{name} {ddl}" for name, ddl in cls.DRAFT_SCHEMA.items()
+        )
+        return (
+            f"CREATE TABLE IF NOT EXISTS quick_drafts (\n        {body}\n    );"
+        )
 
     @staticmethod
     def _existing_columns(conn: sqlite3.Connection) -> set[str]:
@@ -218,6 +257,58 @@ class DBManager:
             raise DBError(f"账单入库失败: {exc}") from exc
         return stats
 
+    def insert_drafts(self, df: pd.DataFrame) -> dict[str, int]:
+        """写入速记草稿表（仅记一笔记录，不进入 bills）。"""
+        stats = {"inserted": 0, "skipped": 0}
+        if df is None or df.empty:
+            return stats
+
+        rows: list[tuple] = []
+        for record in df.to_dict("records"):
+            transaction_id = str(record.get("transaction_id") or "").strip()
+            trade_time = str(record.get("trade_time") or "").strip()
+            income_expense = str(record.get("income_expense") or "").strip()
+            try:
+                amount = round(float(record.get("amount")), 2)
+            except (TypeError, ValueError):
+                stats["skipped"] += 1
+                continue
+
+            if (
+                not transaction_id
+                or not trade_time
+                or not income_expense
+                or amount <= 0
+            ):
+                stats["skipped"] += 1
+                continue
+
+            rows.append((
+                transaction_id,
+                trade_time,
+                income_expense,
+                amount,
+                str(record.get("category") or ""),
+                str(record.get("platform") or ""),
+                str(record.get("remark") or ""),
+            ))
+
+        if not rows:
+            return stats
+
+        conn = self.connect()
+        try:
+            sql = (
+                f"INSERT INTO quick_drafts ({', '.join(self.DRAFT_COLUMNS)}) "
+                f"VALUES ({', '.join(['?'] * len(self.DRAFT_COLUMNS))});"
+            )
+            with conn:
+                conn.executemany(sql, rows)
+            stats["inserted"] = len(rows)
+        except sqlite3.Error as exc:
+            raise DBError(f"速记草稿保存失败: {exc}") from exc
+        return stats
+
     def _fetch_existing_ids(
         self, conn: sqlite3.Connection, transaction_ids: list[str]
     ) -> set[str]:
@@ -285,6 +376,19 @@ class DBManager:
         if len(value) == 10:
             return f"{value} 23:59:59" if end_of_day else f"{value} 00:00:00"
         return value
+
+    def query_drafts(self) -> pd.DataFrame:
+        """查询速记草稿，按交易时间倒序。"""
+        sql = (
+            f"SELECT {', '.join(self.DRAFT_COLUMNS)} FROM quick_drafts "
+            "ORDER BY trade_time DESC;"
+        )
+        conn = self.connect()
+        try:
+            return pd.read_sql_query(sql, conn)
+        except (sqlite3.Error, pd.errors.DatabaseError) as exc:
+            raise DBError(f"速记草稿查询失败: {exc}") from exc
+
     def update_categories(self, mapping: dict[str, str]) -> int:
         """批量更新账单分类，返回提交的条数。
 
