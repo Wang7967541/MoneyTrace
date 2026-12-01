@@ -8,7 +8,13 @@ if __package__ in (None, ""):
 
 import flet as ft
 
-from ui.components.common import AppState, DEFAULT_DB_PATH, PAGE_BG, WARM_GOLD
+from ui.components.common import (
+    AppState,
+    DEFAULT_DB_PATH,
+    PAGE_BG,
+    TEXT_PRIMARY,
+    WARM_GOLD,
+)
 from ui.pages import (
     add_record,
     ai_analysis,
@@ -130,6 +136,24 @@ def _mobile_nav_bar(selected_key: str, on_tap) -> ft.Control:
     )
 
 
+def _back_bar(on_back) -> ft.Control:
+    return ft.Container(
+        height=48,
+        bgcolor=ft.Colors.WHITE,
+        padding=ft.Padding(left=4, top=0, right=4, bottom=0),
+        content=ft.Row(
+            [
+                ft.IconButton(
+                    ft.Icons.ARROW_BACK,
+                    icon_color=TEXT_PRIMARY,
+                    on_click=lambda e: on_back("home"),
+                ),
+            ],
+            alignment=ft.MainAxisAlignment.START,
+        ),
+    )
+
+
 def main(page: ft.Page) -> None:
     page.title = "钱寻迹"
     page.theme = ft.Theme(color_scheme_seed=ft.Colors.GREEN)
@@ -182,12 +206,14 @@ def main(page: ft.Page) -> None:
                 )
             ]
         else:
+            items: list[ft.Control] = []
+            if key not in ("home", "add"):
+                items.append(_back_bar(navigate))
+            items.append(body)
+            if key == "home":
+                items.append(_mobile_nav_bar(key, navigate))
             page.controls = [
-                ft.Column(
-                    [body, _mobile_nav_bar(key, navigate)],
-                    expand=True,
-                    spacing=0,
-                )
+                ft.Column(items, expand=True, spacing=0)
             ]
 
         page.update()
