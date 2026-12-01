@@ -392,6 +392,19 @@ class DBManager:
         except (sqlite3.Error, pd.errors.DatabaseError) as exc:
             raise DBError(f"速记草稿查询失败: {exc}") from exc
 
+    def delete_bill(self, transaction_id: str) -> int:
+        """删除一条正式账单，返回受影响行数。"""
+        conn = self.connect()
+        try:
+            with conn:
+                cursor = conn.execute(
+                    "DELETE FROM bills WHERE transaction_id = ?;",
+                    (str(transaction_id),),
+                )
+            return cursor.rowcount
+        except sqlite3.Error as exc:
+            raise DBError(f"账单删除失败: {exc}") from exc
+
     def delete_draft(self, transaction_id: str) -> int:
         """删除一条速记草稿，返回受影响行数。"""
         conn = self.connect()
