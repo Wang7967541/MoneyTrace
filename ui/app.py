@@ -46,6 +46,8 @@ PAGE_BUILDERS = {
 
 NAV_INDEX = {key: index for index, (key, _, _) in enumerate(NAV_ITEMS)}
 
+BACK_TITLES = {"bills": "账单明细"}
+
 MOBILE_NAV_ITEMS = [
     ("home", "首页", ft.Icons.DASHBOARD),
     ("bills", "账单", ft.Icons.RECEIPT_LONG),
@@ -136,20 +138,33 @@ def _mobile_nav_bar(selected_key: str, on_tap) -> ft.Control:
     )
 
 
-def _back_bar(on_back) -> ft.Control:
+def _back_bar(on_back, title: str | None = None) -> ft.Control:
+    controls: list[ft.Control] = [
+        ft.IconButton(
+            ft.Icons.ARROW_BACK,
+            icon_color=TEXT_PRIMARY,
+            on_click=lambda e: on_back("home"),
+        ),
+    ]
+    if title:
+        controls.append(
+            ft.Text(
+                title,
+                size=18,
+                weight=ft.FontWeight.BOLD,
+                color=TEXT_PRIMARY,
+                expand=True,
+                text_align=ft.TextAlign.CENTER,
+            )
+        )
+        controls.append(ft.Container(width=48))
     return ft.Container(
         height=48,
         bgcolor=ft.Colors.WHITE,
         padding=ft.Padding(left=4, top=0, right=4, bottom=0),
         content=ft.Row(
-            [
-                ft.IconButton(
-                    ft.Icons.ARROW_BACK,
-                    icon_color=TEXT_PRIMARY,
-                    on_click=lambda e: on_back("home"),
-                ),
-            ],
-            alignment=ft.MainAxisAlignment.START,
+            controls,
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
         ),
     )
 
@@ -208,7 +223,7 @@ def main(page: ft.Page) -> None:
         else:
             items: list[ft.Control] = []
             if key not in ("home", "add"):
-                items.append(_back_bar(navigate))
+                items.append(_back_bar(navigate, BACK_TITLES.get(key)))
             items.append(body)
             if key == "home":
                 items.append(_mobile_nav_bar(key, navigate))
