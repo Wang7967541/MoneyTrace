@@ -46,6 +46,7 @@ class AppState:
     navigate: Callable[[str], None] | None = None
 
 
+
 def load_bills(db_path: str = DEFAULT_DB_PATH, **filters) -> pd.DataFrame:
     with DBManager(db_path) as db:
         db.init_table()

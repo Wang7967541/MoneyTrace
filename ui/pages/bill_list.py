@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import calendar
-
 import flet as ft
 
 from core.classifier.categories import (
@@ -26,7 +24,7 @@ DELETE_COLOR = "#E74C3C"
 ALL = "全部"
 MANUAL = "手动记账"
 PLATFORM_CHOICES = ["微信", "支付宝", MANUAL]
-YEAR_CHOICES = [str(year) for year in range(2020, 2031)]
+TIME_GROUPS = ["年", "月", "日"]
 CATEGORY_CHOICES = [
     ALL,
     *dict.fromkeys(list(EXPENSE_CATEGORY_ORDER) + list(INCOME_CATEGORY_ORDER)),
@@ -40,19 +38,29 @@ def _page_width(page) -> float:
     return 390.0
 
 
+def _group_title(group: str, key: str) -> str:
+    if group == "年":
+        return f"{key}年"
+    if group == "月":
+        return f"{key[:4]}年{int(key[5:7])}月"
+    return key
+
+
 def build(page: ft.Page, state: AppState) -> ft.Control:
-    selected = {
-        "year": ALL,
-        "month": ALL,
-        "day": ALL,
-        "platform": ALL,
-        "category": ALL,
-    }
+    selected = {"time_group": None, "platform": ALL, "category": ALL}
     active = {"key": ""}
 
     count_text = ft.Text("", size=12, color=MUTED_COLOR)
     status_text = ft.Text("", size=12, color=MUTED_COLOR)
     results = ft.Column(spacing=8)
+
+    search_field = ft.TextField(
+        hint_text="搜索对方 / 商品 / 备注",
+        prefix_icon=ft.Icons.SEARCH,
+        dense=True,
+        on_change=lambda e: refresh(),
+        expand=True,
+    )
 
     time_text = ft.Text("时间", size=13, color=TEXT_PRIMARY)
     time_icon = ft.Icon(ft.Icons.ARROW_DROP_DOWN, size=18, color=MUTED_COLOR)
@@ -92,37 +100,14 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         vertical_alignment=ft.CrossAxisAlignment.END,
     )
 
-    def _time_range():
-        year = selected["year"]
-        month = selected["month"]
-        day = selected["day"]
-        if year == ALL:
-            return None, None
-        if month == ALL:
-            return f"{year}-01-01", f"{year}-12-31"
-        last_day = calendar.monthrange(int(year), int(month))[1]
-        if day == ALL:
-            return (
-                f"{year}-{int(month):02d}-01",
-                f"{year}-{int(month):02d}-{last_day:02d}",
-            )
-        return (
-            f"{year}-{int(month):02d}-{int(day):02d}",
-            f"{year}-{int(month):02d}-{int(day):02d}",
-        )
-
-    def _time_label() -> str:
-        if selected["year"] == ALL:
-            return "时间"
-        parts = [selected["year"]]
-        if selected["month"] != ALL:
-            parts.append(f"{int(selected['month']):02d}月")
-            if selected["day"] != ALL:
-                parts.append(f"{int(selected['day']):02d}日")
-        return "-".join(parts)
+    def _group_label() -> str:
+        group = selected["time_group"]
+        return f"按{group}"
 
     def update_labels() -> None:
-        time_text.value = _time_label()
+        time_text.value = (
+            _group_label() if selected["time_group"] else "时间"
+        )
         platform_text.value = (
             selected["platform"]
             if selected["platform"] != ALL
@@ -149,29 +134,63 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             else ft.Icons.ARROW_DROP_DOWN
         )
 
+    def render_bills(bills) -> list[ft.Control]:
+        if bills.empty:
+            return [
+                empty_state("没有匹配的账单", icon=ft.Icons.SEARCH_OFF)
+            ]
+
+        data = bills.sort_values("trade_time", ascending=False)
+        group = selected["time_group"]
+        if not group:
+            return [
+                bill_swipe_row(row) for _, row in data.iterrows()
+            ]
+
+        times = data["trade_time"].astype(str)
+        if group == "年":
+            data = data.assign(_group=times.str.slice(0, 4))
+        elif group == "月":
+            data = data.assign(_group=times.str.slice(0, 7))
+        else:
+            data = data.assign(_group=times.str.slice(0, 10))
+
+        controls: list[ft.Control] = []
+        for key in sorted(data["_group"].unique(), reverse=True):
+            controls.append(
+                ft.Container(
+                    padding=ft.Padding(left=4, top=6, right=4, bottom=4),
+                    content=ft.Text(
+                        _group_title(group, key),
+                        size=13,
+                        weight=ft.FontWeight.W_600,
+                        color=TEXT_PRIMARY,
+                    ),
+                )
+            )
+            group_df = data[data["_group"] == key]
+            controls.extend(
+                bill_swipe_row(row)
+                for _, row in group_df.iterrows()
+            )
+        return controls
+
     def refresh(e=None) -> None:
-        start, end = _time_range()
         platform = (
             None
             if selected["platform"] in (ALL, MANUAL)
             else selected["platform"]
         )
+        keyword = (search_field.value or "").strip() or None
         bills = load_bills(
-            state.db_path,
-            start_date=start,
-            end_date=end,
-            platform=platform,
+            state.db_path, platform=platform, keyword=keyword
         )
         if selected["platform"] == MANUAL:
             bills = bills[~bills["platform"].isin(["微信", "支付宝"])]
         if selected["category"] != ALL:
             bills = bills[bills["category"] == selected["category"]]
 
-        results.controls = (
-            [bill_swipe_row(row) for _, row in bills.iterrows()]
-            if not bills.empty
-            else [empty_state("没有匹配的账单", icon=ft.Icons.SEARCH_OFF)]
-        )
+        results.controls = render_bills(bills)
         count_text.value = f"共 {len(bills)} 条"
         update_labels()
         page.update()
@@ -200,56 +219,47 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             return build_platform_panel()
         return build_category_panel()
 
-    def build_time_panel() -> ft.Control:
-        year_dd = ft.Dropdown(
-            label="年",
-            value=selected["year"],
-            options=[
-                ft.DropdownOption(key=ALL, text=ALL),
-                *[ft.DropdownOption(key=y, text=y) for y in YEAR_CHOICES],
-            ],
-            dense=True,
-        )
-        month_dd = ft.Dropdown(
-            label="月",
-            value=selected["month"],
-            options=[
-                ft.DropdownOption(key=ALL, text=ALL),
-                *[
-                    ft.DropdownOption(key=str(m), text=f"{m}月")
-                    for m in range(1, 13)
+    def _option_row(
+        label: str,
+        selected_flag: bool,
+        on_click,
+        size: int = 14,
+    ) -> ft.Control:
+        return ft.Container(
+            on_click=on_click,
+            padding=ft.Padding(left=8, top=10, right=8, bottom=10),
+            content=ft.Row(
+                [
+                    ft.Text(label, size=size, color=TEXT_PRIMARY),
+                    ft.Container(expand=True),
+                    ft.Icon(
+                        ft.Icons.CHECK,
+                        size=16,
+                        color=ft.Colors.GREEN,
+                        visible=selected_flag,
+                    ),
                 ],
-            ],
-            dense=True,
-        )
-        day_dd = ft.Dropdown(
-            label="日",
-            value=selected["day"],
-            options=[
-                ft.DropdownOption(key=ALL, text=ALL),
-                *[
-                    ft.DropdownOption(key=str(d), text=f"{d}日")
-                    for d in range(1, 32)
-                ],
-            ],
-            dense=True,
+            ),
         )
 
-        def apply(e=None) -> None:
-            selected["year"] = year_dd.value or ALL
-            selected["month"] = month_dd.value or ALL
-            selected["day"] = day_dd.value or ALL
+    def build_time_panel() -> ft.Control:
+        def pick(value: str) -> None:
+            selected["time_group"] = (
+                None if selected["time_group"] == value else value
+            )
             close_panel()
             refresh()
 
         return ft.Column(
             [
-                year_dd,
-                month_dd,
-                day_dd,
-                ft.FilledButton("应用", on_click=apply, height=36),
+                _option_row(
+                    value,
+                    selected["time_group"] == value,
+                    lambda e, v=value: pick(v),
+                )
+                for value in TIME_GROUPS
             ],
-            spacing=8,
+            spacing=0,
         )
 
     def build_platform_panel() -> ft.Control:
@@ -262,23 +272,10 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
 
         return ft.Column(
             [
-                ft.Container(
-                    on_click=lambda e, v=value: pick(v),
-                    padding=ft.Padding(
-                        left=8, top=10, right=8, bottom=10
-                    ),
-                    content=ft.Row(
-                        [
-                            ft.Text(value, size=14, color=TEXT_PRIMARY),
-                            ft.Container(expand=True),
-                            ft.Icon(
-                                ft.Icons.CHECK,
-                                size=16,
-                                color=ft.Colors.GREEN,
-                                visible=selected["platform"] == value,
-                            ),
-                        ],
-                    ),
+                _option_row(
+                    value,
+                    selected["platform"] == value,
+                    lambda e, v=value: pick(v),
                 )
                 for value in PLATFORM_CHOICES
             ],
@@ -413,7 +410,20 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
     header_controls: list[ft.Control] = []
     if _page_width(page) >= 900:
         header_controls.append(
-            page_title("账单明细", "按时间、平台、分类筛选")
+            ft.Row(
+                [
+                    page_title(
+                        "账单明细", "搜索 / 时间 / 平台 / 分类筛选"
+                    ),
+                    search_field,
+                ],
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            )
+        )
+    else:
+        header_controls.append(
+            ft.Row([search_field], spacing=8)
         )
 
     return ft.Column(
