@@ -1,15 +1,18 @@
 from __future__ import annotations
 
-import flet as ft
+import math
 
-from core.classifier.stats_calculator import expense_by_category
-from service.stats_service import monthly_summary, platform_summary, summarize
-from ui.components import charts
+import flet as ft
+import flet.canvas as cv
+import pandas as pd
+
+from service.stats_service import summarize
 from ui.components.common import (
     ACCENT_COLOR,
     EXPENSE_COLOR,
     INCOME_COLOR,
     MUTED_COLOR,
+    TEXT_PRIMARY,
     AppState,
     empty_state,
     format_money,
@@ -19,96 +22,632 @@ from ui.components.common import (
     section_title,
 )
 
+CHART_HEIGHT = 200
+LINE_COLOR = "#E5E7EB"
+TIME_GROUPS = ["年", "月", "日"]
+TICK_STEP = 500.0      # 纵轴固定步长
+LABEL_SPACE = 18       # 柱顶金额文字预留高度
+KEY_SPACE = 18         # 横轴分组标签高度
+POINT_WIDTH = 56       # 折线图每个数据点的横向间距
+PIE_DIMENSIONS = ["时间", "分类", "平台"]
+PIE_COLORS = [
+    "#22C55E", "#3B82F6", "#F59E0B", "#EF4444", "#8B5CF6",
+    "#14B8A6", "#EC4899", "#F97316", "#06B6D4", "#84CC16",
+]
+MIN_PIE_DEG = 2.0  # 饼图极小扇区的最小可见角度(度)，避免颜色「消失」
+
+
+def _page_width(page) -> float:
+    width = getattr(page, "width", None)
+    if isinstance(width, (int, float)):
+        return float(width)
+    return 390.0
+
+
+def _aggregate(bills: pd.DataFrame, group: str) -> pd.DataFrame:
+    if bills is None or bills.empty:
+        return pd.DataFrame(columns=["key", "income", "expense"])
+
+    data = bills.copy()
+    times = data["trade_time"].astype(str)
+    if group == "年":
+        data["key"] = times.str.slice(0, 4)
+    elif group == "月":
+        data["key"] = times.str.slice(0, 7)
+    else:
+        data["key"] = times.str.slice(0, 10)
+
+    amount = pd.to_numeric(data["amount"], errors="coerce").fillna(0.0)
+    data["income"] = amount.where(data["income_expense"] == "收入", 0.0)
+    data["expense"] = amount.where(data["income_expense"] == "支出", 0.0)
+
+    return (
+        data.groupby("key", as_index=False)
+        .agg(income=("income", "sum"), expense=("expense", "sum"))
+        .sort_values("key")
+    )
+
+
+def _tick_label(value: float) -> str:
+    if value >= 10000:
+        return f"{value / 10000:.1f}万"
+    return f"{value:,.0f}"
+
+
+def _amount_text(value: float) -> str:
+    """柱顶金额标注：保留真实金额，整数不带小数、非整数保留两位小数。"""
+    if value >= 10000:
+        return f"{value / 10000:.2f}万"
+    if abs(value - round(value)) < 1e-9:
+        return f"{value:,.0f}"
+    return f"{value:,.2f}"
+
+
+def _legend() -> ft.Control:
+    return ft.Row(
+        [
+            ft.Row(
+                [
+                    ft.Container(
+                        width=10, height=10, bgcolor=INCOME_COLOR,
+                        border_radius=2,
+                    ),
+                    ft.Text("收入", size=10, color=MUTED_COLOR),
+                ],
+                spacing=4,
+            ),
+            ft.Row(
+                [
+                    ft.Container(
+                        width=10, height=10, bgcolor=EXPENSE_COLOR,
+                        border_radius=2,
+                    ),
+                    ft.Text("支出", size=10, color=MUTED_COLOR),
+                ],
+                spacing=4,
+            ),
+        ],
+        spacing=16,
+    )
+
+
+def _bar(value: float, pixel_h: float, color) -> ft.Control:
+    """单根柱：柱顶显示金额，柱体高度按纵轴比例换算。"""
+    if value <= 0:
+        return ft.Column(
+            [
+                ft.Text("", size=8),
+                ft.Container(width=12, height=0),
+            ],
+            spacing=2,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            alignment=ft.MainAxisAlignment.END,
+        )
+    return ft.Column(
+        [
+            ft.Text(
+                _amount_text(value),
+                size=8,
+                color=color,
+                weight=ft.FontWeight.W_600,
+                text_align=ft.TextAlign.CENTER,
+            ),
+            ft.Container(
+                width=12, height=pixel_h, bgcolor=color, border_radius=3
+            ),
+        ],
+        spacing=2,
+        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+        alignment=ft.MainAxisAlignment.END,
+    )
+
+
+def build_histogram(bills: pd.DataFrame, group: str) -> ft.Control:
+    data = _aggregate(bills, group)
+    if data.empty:
+        return empty_state("暂无数据", icon=ft.Icons.BAR_CHART)
+
+    max_value = max(
+        float(data["income"].max()),
+        float(data["expense"].max()),
+        0.0,
+    )
+    # 纵轴顶部取 500 的整数倍，刻度从顶部到 0 固定按 500 递减
+    top = max(TICK_STEP, math.ceil(max_value / TICK_STEP) * TICK_STEP)
+    ticks = [top - i * TICK_STEP for i in range(int(top / TICK_STEP) + 1)]
+
+    plot_h = CHART_HEIGHT - LABEL_SPACE   # 柱体实际可用绘图高度
+    # 柱基线距分组底部的高度：KEY_SPACE + 上下 spacing + 分隔线
+    bottom_gap = KEY_SPACE + 5
+
+    y_axis = ft.Column(
+        [
+            ft.Text(_tick_label(value), size=9, color=MUTED_COLOR)
+            for value in ticks
+        ],
+        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+        height=plot_h,
+        horizontal_alignment=ft.CrossAxisAlignment.END,
+    )
+    y_axis_wrap = ft.Column(
+        [y_axis, ft.Container(height=bottom_gap)], spacing=0
+    )
+    vline = ft.Column(
+        [
+            ft.Container(width=1, height=plot_h, bgcolor=LINE_COLOR),
+            ft.Container(height=bottom_gap),
+        ],
+        spacing=0,
+    )
+
+    groups: list[ft.Control] = []
+    for _, row in data.iterrows():
+        income = float(row["income"])
+        expense = float(row["expense"])
+        income_h = income / top * plot_h if income else 0.0
+        expense_h = expense / top * plot_h if expense else 0.0
+        bars = ft.Row(
+            [
+                _bar(income, income_h, INCOME_COLOR),
+                _bar(expense, expense_h, EXPENSE_COLOR),
+            ],
+            spacing=4,
+            alignment=ft.MainAxisAlignment.CENTER,
+            vertical_alignment=ft.CrossAxisAlignment.END,
+        )
+        groups.append(
+            ft.Column(
+                [
+                    ft.Container(
+                        height=CHART_HEIGHT,
+                        alignment=ft.Alignment.BOTTOM_CENTER,
+                        content=bars,
+                    ),
+                    ft.Container(height=1, bgcolor=LINE_COLOR),
+                    ft.Container(
+                        height=KEY_SPACE,
+                        alignment=ft.Alignment.CENTER,
+                        content=ft.Text(
+                            str(row["key"]),
+                            size=9,
+                            color=MUTED_COLOR,
+                            text_align=ft.TextAlign.CENTER,
+                        ),
+                    ),
+                ],
+                spacing=2,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            )
+        )
+
+    plot = ft.Row(
+        [
+            y_axis_wrap,
+            vline,
+            ft.Container(
+                content=ft.Row(
+                    groups, spacing=16, scroll=ft.ScrollMode.AUTO
+                ),
+                expand=True,
+            ),
+        ],
+        spacing=8,
+        vertical_alignment=ft.CrossAxisAlignment.END,
+    )
+
+    return ft.Column([_legend(), plot], spacing=8)
+
+
+def build_line_chart(bills: pd.DataFrame, group: str) -> ft.Control:
+    data = _aggregate(bills, group)
+    if data.empty:
+        return empty_state("暂无数据", icon=ft.Icons.SHOW_CHART)
+
+    max_value = max(
+        float(data["income"].max()),
+        float(data["expense"].max()),
+        0.0,
+    )
+    top = max(TICK_STEP, math.ceil(max_value / TICK_STEP) * TICK_STEP)
+    ticks = [top - i * TICK_STEP for i in range(int(top / TICK_STEP) + 1)]
+
+    plot_top = LABEL_SPACE
+    plot_h = CHART_HEIGHT - LABEL_SPACE - KEY_SPACE
+    plot_bottom = plot_top + plot_h
+
+    n = len(data.index)
+    step_x = POINT_WIDTH
+    canvas_w = max(step_x, n * step_x)
+
+    def point_x(i: int) -> float:
+        return i * step_x + step_x / 2.0
+
+    def point_y(value: float) -> float:
+        return plot_bottom - value / top * plot_h
+
+    shapes: list[cv.Shape] = [
+        cv.Line(
+            0, plot_bottom, canvas_w, plot_bottom,
+            paint=ft.Paint(color=LINE_COLOR, stroke_width=1),
+        )
+    ]
+
+    def add_series(values: list[float], color) -> None:
+        points = [(point_x(i), point_y(v)) for i, v in enumerate(values)]
+        for (x1, y1), (x2, y2) in zip(points, points[1:]):
+            shapes.append(
+                cv.Line(
+                    x1, y1, x2, y2,
+                    paint=ft.Paint(color=color, stroke_width=2),
+                )
+            )
+        for (x, y), v in zip(points, values):
+            shapes.append(
+                cv.Circle(
+                    x, y, radius=3,
+                    paint=ft.Paint(color=color, style=ft.PaintingStyle.FILL),
+                )
+            )
+            shapes.append(
+                cv.Text(
+                    x, y - 14, _amount_text(v),
+                    style=ft.TextStyle(
+                        size=8, color=color, weight=ft.FontWeight.W_600
+                    ),
+                    alignment=ft.Alignment.TOP_CENTER,
+                )
+            )
+
+    income_values = [float(v) for v in data["income"]]
+    expense_values = [float(v) for v in data["expense"]]
+    add_series(income_values, INCOME_COLOR)
+    add_series(expense_values, EXPENSE_COLOR)
+
+    for i, key in enumerate(data["key"]):
+        shapes.append(
+            cv.Text(
+                point_x(i), plot_bottom + 3, str(key),
+                style=ft.TextStyle(size=9, color=MUTED_COLOR),
+                alignment=ft.Alignment.TOP_CENTER,
+            )
+        )
+
+    canvas = cv.Canvas(shapes=shapes, width=canvas_w, height=CHART_HEIGHT)
+
+    y_axis = ft.Column(
+        [
+            ft.Text(_tick_label(value), size=9, color=MUTED_COLOR)
+            for value in ticks
+        ],
+        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+        height=plot_h,
+        horizontal_alignment=ft.CrossAxisAlignment.END,
+    )
+    y_axis_wrap = ft.Column(
+        [
+            ft.Container(height=plot_top),
+            y_axis,
+            ft.Container(height=KEY_SPACE),
+        ],
+        spacing=0,
+    )
+    vline = ft.Column(
+        [
+            ft.Container(height=plot_top),
+            ft.Container(width=1, height=plot_h, bgcolor=LINE_COLOR),
+            ft.Container(height=KEY_SPACE),
+        ],
+        spacing=0,
+    )
+
+    plot = ft.Row(
+        [
+            y_axis_wrap,
+            vline,
+            ft.Container(
+                content=ft.Row([canvas], scroll=ft.ScrollMode.AUTO),
+                expand=True,
+            ),
+        ],
+        spacing=8,
+        vertical_alignment=ft.CrossAxisAlignment.START,
+    )
+
+    return ft.Column([_legend(), plot], spacing=8)
+
+
+def _distribution(
+    bills: pd.DataFrame, dim: str, direction: str = "收入"
+) -> list[tuple[str, float]]:
+    """按维度返回指定收支方向(收入/支出)的分布 [(标签, 金额)]，仅保留正值。"""
+    if bills is None or bills.empty:
+        return []
+    subset = bills[bills["income_expense"] == direction].copy()
+    if subset.empty:
+        return []
+    subset["amount"] = pd.to_numeric(
+        subset["amount"], errors="coerce"
+    ).fillna(0.0)
+
+    if dim == "时间":
+        months = pd.to_numeric(
+            subset["trade_time"].astype(str).str.slice(5, 7), errors="coerce"
+        )
+        subset = subset.assign(_month=months).dropna(subset=["_month"])
+        grouped = (
+            subset.groupby(subset["_month"].astype(int))["amount"]
+            .sum()
+            .sort_index()
+        )
+        return [
+            (f"{int(month)}月", float(value))
+            for month, value in grouped.items()
+            if value > 0
+        ]
+
+    key = "category" if dim == "分类" else "platform"
+    grouped = subset.groupby(key)["amount"].sum().sort_values(ascending=False)
+    return [
+        (str(name) if str(name) not in ("", "nan") else "未分类", float(value))
+        for name, value in grouped.items()
+        if value > 0
+    ]
+
+
+def _pie_angles(
+    values: list[float], min_deg: float = MIN_PIE_DEG
+) -> list[float]:
+    """把各扇区数值换算成弧度，并对极小扇区做最小可见角度保底。
+
+    返回角度之和严格为 2π，保证饼图完整无缝隙。
+    """
+    total = sum(values) or 1.0
+    fractions = [value / total for value in values]
+    n = len(fractions)
+    min_frac = min_deg / 360.0
+    small = [i for i, frac in enumerate(fractions) if frac < min_frac]
+    if small and len(small) < n:
+        deficit = sum(min_frac - fractions[i] for i in small)
+        big_sum = sum(
+            fractions[i] for i in range(n) if i not in small
+        ) or 1.0
+        adjusted: list[float] = []
+        for i, frac in enumerate(fractions):
+            if i in small:
+                adjusted.append(min_frac)
+            else:
+                adjusted.append(frac - deficit * (frac / big_sum))
+        scale = sum(adjusted) or 1.0
+        fractions = [item / scale for item in adjusted]
+    return [frac * 2 * math.pi for frac in fractions]
+
+
+def _pie_canvas(items: list[tuple[str, float]], size: float = 160) -> ft.Control:
+    radius = size / 2 - 4
+    center = size / 2
+    if len(items) == 1:
+        return cv.Canvas(
+            shapes=[
+                cv.Circle(
+                    center, center, radius=radius,
+                    paint=ft.Paint(
+                        color=PIE_COLORS[0], style=ft.PaintingStyle.FILL
+                    ),
+                )
+            ],
+            width=size,
+            height=size,
+        )
+
+    values = [value for _, value in items]
+    angles = _pie_angles(values)
+    shapes: list[cv.Shape] = []
+    start = -math.pi / 2  # 从正上方(12点)开始，顺时针绘制
+    for index, angle in enumerate(angles):
+        color = PIE_COLORS[index % len(PIE_COLORS)]
+        shapes.append(
+            cv.Arc(
+                center - radius, center - radius, radius * 2, radius * 2,
+                start_angle=start, sweep_angle=angle, use_center=True,
+                paint=ft.Paint(color=color, style=ft.PaintingStyle.FILL),
+            )
+        )
+        start += angle
+    return cv.Canvas(shapes=shapes, width=size, height=size)
+
+
+def _pie_legend(items: list[tuple[str, float]]) -> ft.Control:
+    total = sum(value for _, value in items) or 1.0
+    rows: list[ft.Control] = []
+    for index, (label, value) in enumerate(items):
+        color = PIE_COLORS[index % len(PIE_COLORS)]
+        percent = value / total * 100
+        rows.append(
+            ft.Row(
+                [
+                    ft.Container(
+                        width=10, height=10, bgcolor=color, border_radius=2
+                    ),
+                    ft.Container(
+                        content=ft.Text(
+                            label, size=11, color=TEXT_PRIMARY
+                        ),
+                        expand=True,
+                    ),
+                    ft.Text(format_money(value), size=11, color=MUTED_COLOR),
+                    ft.Text(
+                        f"{percent:.2f}%",
+                        size=11,
+                        color=color,
+                        weight=ft.FontWeight.W_600,
+                    ),
+                ],
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            )
+        )
+    return ft.Column(rows, spacing=8)
+
+
+def build_pie_chart(
+    bills: pd.DataFrame, dim: str, direction: str = "收入"
+) -> ft.Control:
+    items = _distribution(bills, dim, direction)
+    if not items:
+        return empty_state(f"暂无{direction}数据", icon=ft.Icons.PIE_CHART)
+    return ft.Row(
+        [
+            _pie_canvas(items),
+            ft.Container(content=_pie_legend(items), expand=True),
+        ],
+        spacing=16,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+    )
+
+
+def _pie_section(
+    bills: pd.DataFrame, page: ft.Page, direction: str
+) -> tuple[ft.Control, ft.Control]:
+    """构建一个带 时间/分类/平台 切换的扇形图区块，返回 (标题行, 图表容器)。"""
+    state = {"value": "时间"}
+    holder = ft.Container()
+    tab_texts: dict[str, ft.Text] = {}
+
+    def update_tabs() -> None:
+        for value, text in tab_texts.items():
+            selected = value == state["value"]
+            text.color = ACCENT_COLOR if selected else MUTED_COLOR
+            text.weight = (
+                ft.FontWeight.W_600 if selected else ft.FontWeight.NORMAL
+            )
+
+    def set_dim(value: str) -> None:
+        state["value"] = value
+        holder.content = build_pie_chart(bills, value, direction)
+        update_tabs()
+        page.update()
+
+    tabs: list[ft.Control] = []
+    for value in PIE_DIMENSIONS:
+        text = ft.Text(value, size=13, color=MUTED_COLOR)
+        tab_texts[value] = text
+        tabs.append(
+            ft.Container(
+                padding=ft.Padding(left=14, top=6, right=14, bottom=6),
+                on_click=lambda e, v=value: set_dim(v),
+                content=text,
+            )
+        )
+
+    holder.content = build_pie_chart(bills, "时间", direction)
+    update_tabs()
+    header = ft.Row(
+        [
+            section_title(f"{direction}扇形图"),
+            ft.Container(expand=True),
+            ft.Row(tabs, spacing=8),
+        ],
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+    )
+    return header, holder
+
 
 def build(page: ft.Page, state: AppState) -> ft.Control:
     bills = load_bills(state.db_path)
     summary = summarize(bills)
-    monthly = monthly_summary(bills)
-    platforms = platform_summary(bills)
-    categories = expense_by_category(bills, limit=8)
 
-    monthly_rows = (
-        [_summary_card("月份", str(row["month"]), row) for _, row in monthly.iterrows()]
-        if not monthly.empty
-        else [empty_state("暂无月度数据")]
-    )
-    platform_rows = (
-        [_summary_card("平台", str(row["platform"]), row) for _, row in platforms.iterrows()]
-        if not platforms.empty
-        else [empty_state("暂无平台数据")]
-    )
-    category_rows = (
-        [_summary_card("分类", str(row["category"]), row) for _, row in categories.iterrows()]
-        if not categories.empty
-        else [empty_state("暂无分类数据")]
-    )
+
+    group_state = {"value": "月"}
+    chart_holder = ft.Container()
+    line_holder = ft.Container()
+    tab_texts: dict[str, ft.Text] = {}
+
+
+    def update_tabs() -> None:
+        for value, text in tab_texts.items():
+            selected = value == group_state["value"]
+            text.color = ACCENT_COLOR if selected else MUTED_COLOR
+            text.weight = (
+                ft.FontWeight.W_600 if selected else ft.FontWeight.NORMAL
+            )
+
+    def set_group(value: str) -> None:
+        group_state["value"] = value
+        chart_holder.content = build_histogram(bills, value)
+        line_holder.content = build_line_chart(bills, value)
+        update_tabs()
+        page.update()
+
+
+    tabs: list[ft.Control] = []
+    for value in TIME_GROUPS:
+        text = ft.Text(value, size=13, color=MUTED_COLOR)
+        tab_texts[value] = text
+        tabs.append(
+            ft.Container(
+                padding=ft.Padding(left=14, top=6, right=14, bottom=6),
+                on_click=lambda e, v=value: set_group(v),
+                content=text,
+            )
+        )
+
+    chart_holder.content = build_histogram(bills, "月")
+    line_holder.content = build_line_chart(bills, "月")
+    update_tabs()
+    tab_row = ft.Row(tabs, spacing=8)
+
+    income_pie_header, income_pie_holder = _pie_section(bills, page, "收入")
+    expense_pie_header, expense_pie_holder = _pie_section(bills, page, "支出")
+
+    header_controls: list[ft.Control] = []
+    if _page_width(page) >= 900:
+        header_controls.append(
+            page_title("统计", "收支直方图、折线图与收支扇形图")
+        )
 
     return ft.Column(
         [
-            page_title("统计", "按月与平台聚合，净额已计入退款抵消"),
+            *header_controls,
             ft.ResponsiveRow(
                 [
-                    metric_card("总收入", format_money(summary["income"]),
-                                ft.Icons.TRENDING_UP, INCOME_COLOR),
-                    metric_card("总支出", format_money(summary["expense"]),
-                                ft.Icons.TRENDING_DOWN, EXPENSE_COLOR),
-                    metric_card("净额", format_money(summary["net"]),
-                                ft.Icons.ACCOUNT_BALANCE_WALLET, ACCENT_COLOR),
-                    metric_card("笔数", str(summary["count"]),
-                                ft.Icons.RECEIPT_LONG, ft.Colors.BLUE),
+                    metric_card(
+                        "总收入", format_money(summary["income"]),
+                        ft.Icons.TRENDING_UP, INCOME_COLOR,
+                    ),
+                    metric_card(
+                        "总支出", format_money(summary["expense"]),
+                        ft.Icons.TRENDING_DOWN, EXPENSE_COLOR,
+                    ),
+                    metric_card(
+                        "净额", format_money(summary["net"]),
+                        ft.Icons.ACCOUNT_BALANCE_WALLET, ACCENT_COLOR,
+                    ),
+                    metric_card(
+                        "笔数", str(summary["count"]),
+                        ft.Icons.RECEIPT_LONG, ft.Colors.BLUE,
+                    ),
                 ],
                 spacing=12,
                 run_spacing=12,
             ),
-            section_title("月度趋势"),
-            charts.monthly_bar_chart(monthly),
-            section_title("按月明细"),
-            ft.Column(monthly_rows, spacing=8),
-            section_title("支出分类"),
-            ft.Column(category_rows, spacing=8),
-            section_title("按平台明细"),
-            ft.Column(platform_rows, spacing=8),
+            ft.Row(
+                [
+                    section_title("收支直方图"),
+                    ft.Container(expand=True),
+                    tab_row,
+                ],
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            chart_holder,
+            section_title("收支折线图"),
+            line_holder,
+            income_pie_header,
+            income_pie_holder,
+            expense_pie_header,
+            expense_pie_holder,
         ],
         scroll=ft.ScrollMode.ADAPTIVE,
         expand=True,
         spacing=14,
     )
 
-
-def _summary_card(key_title: str, key_value: str, row) -> ft.Control:
-    net_color = INCOME_COLOR if float(row["net"]) >= 0 else EXPENSE_COLOR
-    return ft.Container(
-        padding=12,
-        border_radius=10,
-        bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-        content=ft.Column(
-            [
-                ft.Row(
-                    [
-                        ft.Text(key_value, size=14, weight=ft.FontWeight.W_600),
-                        ft.Text(f'{int(row["count"])} 笔', size=11, color=MUTED_COLOR),
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                ),
-                ft.Row(
-                    [
-                        _metric_item("收入", format_money(row["income"]), INCOME_COLOR),
-                        _metric_item("支出", format_money(row["expense"]), EXPENSE_COLOR),
-                        _metric_item("净额", format_money(row["net"]), net_color),
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                ),
-            ],
-            spacing=8,
-        ),
-    )
-
-
-def _metric_item(label: str, value: str, color) -> ft.Control:
-    return ft.Column(
-        [
-            ft.Text(label, size=10, color=MUTED_COLOR),
-            ft.Text(value, size=13, weight=ft.FontWeight.W_600, color=color),
-        ],
-        spacing=2,
-    )
