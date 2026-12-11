@@ -20,6 +20,7 @@ def import_bill(
     file_path: str,
     platform: str = "wechat",
     db_path: str = DEFAULT_DB_PATH,
+    progress=None,
 ) -> dict[str, int]:
     """通用账单导入：解析任意平台账单并入库。
 
@@ -27,10 +28,19 @@ def import_bill(
         file_path: 账单文件路径
         platform:  账单平台，'wechat' 或 'alipay'
         db_path:   数据库路径
+        progress:  可选进度回调 progress(percent:int, message:str)
 
     Returns:
         {"inserted": ..., "duplicated": ..., "skipped": ...}
     """
+
+    def report(percent: int, message: str) -> None:
+        if progress is not None:
+            try:
+                progress(percent, message)
+            except Exception:
+                pass
+
     if platform not in PARSER_REGISTRY:
         raise ValueError(
             f"不支持的账单平台: {platform}，可选: {list(PARSER_REGISTRY)}"
@@ -38,16 +48,19 @@ def import_bill(
 
     label = PLATFORM_LABEL[platform]
     print(f"[1/3] 正在解析{label}账单：{file_path}")
+    report(10, f"正在解析{label}账单…")
 
     df = PARSER_REGISTRY[platform]().parse(file_path)
     df = classify_dataframe(df)
     print(f"      解析完成，有效记录 {len(df)} 条")
+    report(50, f"解析完成，共 {len(df)} 条，正在写入数据库…")
 
     print(f"[2/3] 正在写入数据库：{Path(db_path).resolve()}")
     with DBManager(db_path) as db:
         db.init_table()      # ← 第一次跑老库会自动 ALTER 加字段
         stats = db.insert_bills(df)
 
+    report(100, "导入完成")
     print("[3/3] 导入完成")
     return stats
 
