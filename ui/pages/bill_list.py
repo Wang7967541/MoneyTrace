@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import flet as ft
+import pandas as pd
 
 from core.classifier.categories import (
     EXPENSE_CATEGORY_ORDER,
@@ -8,11 +9,15 @@ from core.classifier.categories import (
 )
 from database.db_manager import DBManager
 from ui.components.common import (
+    ACCENT_COLOR,
+    EXPENSE_COLOR,
+    INCOME_COLOR,
     MUTED_COLOR,
     TEXT_PRIMARY,
     AppState,
     bill_row,
     empty_state,
+    format_money,
     load_bills,
     page_title,
 )
@@ -49,6 +54,7 @@ def _group_title(group: str, key: str) -> str:
 def build(page: ft.Page, state: AppState) -> ft.Control:
     selected = {"time_group": None, "platform": ALL, "category": ALL}
     active = {"key": ""}
+    expanded: dict[str, bool] = {}
 
     count_text = ft.Text("", size=12, color=MUTED_COLOR)
     status_text = ft.Text("", size=12, color=MUTED_COLOR)
@@ -134,6 +140,117 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             else ft.Icons.ARROW_DROP_DOWN
         )
 
+    def _group_summary(df) -> tuple[int, float, float, float]:
+        amounts = pd.to_numeric(df["amount"], errors="coerce").fillna(0.0)
+        income = float(amounts[df["income_expense"] == "收入"].sum())
+        expense = float(amounts[df["income_expense"] == "支出"].sum())
+        return len(df), income, expense, income - expense
+
+    def _filter_summary() -> str:
+        parts: list[str] = []
+        if selected["platform"] != ALL:
+            parts.append(f"平台 {selected['platform']}")
+        if selected["category"] != ALL:
+            parts.append(f"分类 {selected['category']}")
+        keyword = (search_field.value or "").strip()
+        if keyword:
+            parts.append(f"搜索「{keyword}」")
+        return " ｜ ".join(parts)
+
+    def _stat(label: str, value: float, color) -> ft.Control:
+        return ft.Row(
+            [
+                ft.Text(label, size=10, color=MUTED_COLOR),
+                ft.Text(
+                    format_money(value),
+                    size=12,
+                    weight=ft.FontWeight.W_600,
+                    color=color,
+                ),
+            ],
+            spacing=3,
+        )
+
+    def group_header(
+        title: str, df, gkey: str, bills_col: ft.Column
+    ) -> ft.Control:
+        count, income, expense, net = _group_summary(df)
+        net_color = INCOME_COLOR if net >= 0 else EXPENSE_COLOR
+        tri = ft.Icon(
+            ft.Icons.ARROW_DROP_DOWN
+            if bills_col.visible
+            else ft.Icons.ARROW_DROP_UP,
+            size=36,
+            color=MUTED_COLOR,
+        )
+
+        def toggle_group(e=None) -> None:
+            bills_col.visible = not bills_col.visible
+            tri.icon = (
+                ft.Icons.ARROW_DROP_DOWN
+                if bills_col.visible
+                else ft.Icons.ARROW_DROP_UP
+            )
+            expanded[gkey] = bills_col.visible
+            page.update()
+
+        info: list[ft.Control] = [
+            ft.Row(
+                [
+                    ft.Text(
+                        title,
+                        size=13,
+                        weight=ft.FontWeight.W_600,
+                        color=TEXT_PRIMARY,
+                    ),
+                    ft.Container(expand=True),
+                    ft.Text(
+                        f"共 {count} 笔", size=11, color=MUTED_COLOR
+                    ),
+                ],
+                spacing=6,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            )
+        ]
+        filter_info = _filter_summary()
+        if filter_info:
+            info.append(
+                ft.Text(
+                    f"筛选：{filter_info}", size=10, color=MUTED_COLOR
+                )
+            )
+        info.append(
+            ft.Row(
+                [
+                    _stat("收入", income, INCOME_COLOR),
+                    _stat("支出", expense, EXPENSE_COLOR),
+                    _stat("净额", net, net_color),
+                ],
+                spacing=14,
+            )
+        )
+        return ft.Container(
+            on_click=toggle_group,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            border_radius=8,
+            padding=ft.Padding(left=12, top=8, right=12, bottom=8),
+            content=ft.Row(
+                [
+                    ft.Container(
+                        expand=True, content=ft.Column(info, spacing=4)
+                    ),
+                    ft.Container(
+                        alignment=ft.Alignment.CENTER,
+                        padding=ft.Padding(
+                            left=10, top=0, right=0, bottom=0
+                        ),
+                        content=tri,
+                    ),
+                ],
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+        )
+
     def render_bills(bills) -> list[ft.Control]:
         if bills.empty:
             return [
@@ -143,8 +260,15 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         data = bills.sort_values("trade_time", ascending=False)
         group = selected["time_group"]
         if not group:
+            gkey = "all"
+            bills_col = ft.Column(
+                [bill_swipe_row(row) for _, row in data.iterrows()],
+                spacing=6,
+                visible=expanded.get(gkey, False),
+            )
             return [
-                bill_swipe_row(row) for _, row in data.iterrows()
+                group_header("全部账单", data, gkey, bills_col),
+                bills_col,
             ]
 
         times = data["trade_time"].astype(str)
@@ -157,22 +281,19 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
 
         controls: list[ft.Control] = []
         for key in sorted(data["_group"].unique(), reverse=True):
+            group_df = data[data["_group"] == key]
+            gkey = f"{group}:{key}"
+            bills_col = ft.Column(
+                [bill_swipe_row(row) for _, row in group_df.iterrows()],
+                spacing=6,
+                visible=expanded.get(gkey, False),
+            )
             controls.append(
-                ft.Container(
-                    padding=ft.Padding(left=4, top=6, right=4, bottom=4),
-                    content=ft.Text(
-                        _group_title(group, key),
-                        size=13,
-                        weight=ft.FontWeight.W_600,
-                        color=TEXT_PRIMARY,
-                    ),
+                group_header(
+                    _group_title(group, key), group_df, gkey, bills_col
                 )
             )
-            group_df = data[data["_group"] == key]
-            controls.extend(
-                bill_swipe_row(row)
-                for _, row in group_df.iterrows()
-            )
+            controls.append(bills_col)
         return controls
 
     def refresh(e=None) -> None:
