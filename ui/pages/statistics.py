@@ -25,7 +25,7 @@ from ui.components.common import (
 CHART_HEIGHT = 200
 LINE_COLOR = "#E5E7EB"
 TIME_GROUPS = ["年", "月", "日"]
-TICK_STEP = 500.0      # 纵轴固定步长
+AXIS_TARGET_TICKS = 5  # 纵轴自适应目标刻度数
 LABEL_SPACE = 18       # 柱顶金额文字预留高度
 KEY_SPACE = 18         # 横轴分组标签高度
 POINT_WIDTH = 56       # 折线图每个数据点的横向间距
@@ -68,10 +68,62 @@ def _aggregate(bills: pd.DataFrame, group: str) -> pd.DataFrame:
     )
 
 
-def _tick_label(value: float) -> str:
-    if value >= 10000:
-        return f"{value / 10000:.1f}万"
-    return f"{value:,.0f}"
+
+def _nice_axis(
+    max_value: float, target_ticks: int = AXIS_TARGET_TICKS
+) -> tuple[float, float, list[float]]:
+    """按数据最大值挑选「漂亮」的纵轴步长(1/2/5×10ⁿ)。
+
+    返回 (顶部刻度, 步长, 从顶到 0 的刻度列表)，使图既不顶格也不空旷。
+    """
+    if max_value <= 0:
+        max_value = 1.0
+    raw = max_value / target_ticks
+    exponent = math.floor(math.log10(raw))
+    base = raw / (10 ** exponent)
+    if base <= 1:
+        nice = 1.0
+    elif base <= 2:
+        nice = 2.0
+    elif base <= 5:
+        nice = 5.0
+    else:
+        nice = 10.0
+    step = nice * (10 ** exponent)
+    top = math.ceil(max_value / step) * step
+    count = int(round(top / step))
+    ticks = [top - i * step for i in range(count + 1)]
+    return top, step, ticks
+
+
+def _axis_label(value: float, step: float) -> str:
+    """纵轴刻度标签：整步长显示整数(大数用万)，小步长保留对应小数位。"""
+    if abs(value) < 1e-9:
+        return "0"
+    if step >= 1:
+        if value >= 10000:
+            return f"{value / 10000:.1f}万"
+        return f"{value:,.0f}"
+    decimals = max(1, -int(math.floor(math.log10(step))))
+    return f"{value:.{decimals}f}"
+
+
+def _axis_range(values: list[float]) -> tuple[float, float, list[float]]:
+    """确定纵轴上限：若存在明显离群最大值(超过次大值 2 倍)，则按次大值定界，
+    使多数数据清晰可见、个别超高柱截断展示；否则按真实最大值自适应。
+
+    返回 (顶部刻度, 步长, 刻度列表)。
+    """
+    vals = sorted(v for v in values if v > 0)
+    if not vals:
+        return _nice_axis(1.0)
+    max_v = vals[-1]
+    if len(vals) >= 2:
+        second = vals[-2]
+        base = second if (second > 0 and max_v > second * 2.0) else max_v
+    else:
+        base = max_v
+    return _nice_axis(base)
 
 
 def _amount_text(value: float) -> str:
@@ -111,8 +163,8 @@ def _legend() -> ft.Control:
     )
 
 
-def _bar(value: float, pixel_h: float, color) -> ft.Control:
-    """单根柱：柱顶显示金额，柱体高度按纵轴比例换算。"""
+def _bar(value: float, top: float, plot_h: float, color) -> ft.Control:
+    """单根柱：柱高按纵轴比例换算；超出纵轴上限时封顶并画截断标记+真实金额。"""
     if value <= 0:
         return ft.Column(
             [
@@ -123,18 +175,40 @@ def _bar(value: float, pixel_h: float, color) -> ft.Control:
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             alignment=ft.MainAxisAlignment.END,
         )
+    truncated = value > top + 1e-9
+    bar_h = (min(value, top) / top * plot_h) if top > 0 else 0.0
+    label = ("↑" + _amount_text(value)) if truncated else _amount_text(value)
+    if truncated:
+        bar_body: ft.Control = ft.Stack(
+            [
+                ft.Container(
+                    width=12, height=bar_h, bgcolor=color, border_radius=3
+                ),
+                ft.Container(
+                    width=12,
+                    height=4,
+                    bgcolor=ft.Colors.WHITE,
+                    left=0,
+                    top=max(0.0, bar_h - 4),
+                ),
+            ],
+            width=12,
+            height=bar_h,
+        )
+    else:
+        bar_body = ft.Container(
+            width=12, height=bar_h, bgcolor=color, border_radius=3
+        )
     return ft.Column(
         [
             ft.Text(
-                _amount_text(value),
+                label,
                 size=8,
                 color=color,
                 weight=ft.FontWeight.W_600,
                 text_align=ft.TextAlign.CENTER,
             ),
-            ft.Container(
-                width=12, height=pixel_h, bgcolor=color, border_radius=3
-            ),
+            bar_body,
         ],
         spacing=2,
         horizontal_alignment=ft.CrossAxisAlignment.CENTER,
@@ -147,14 +221,11 @@ def build_histogram(bills: pd.DataFrame, group: str) -> ft.Control:
     if data.empty:
         return empty_state("暂无数据", icon=ft.Icons.BAR_CHART)
 
-    max_value = max(
-        float(data["income"].max()),
-        float(data["expense"].max()),
-        0.0,
+    bar_values = (
+        [float(v) for v in data["income"]]
+        + [float(v) for v in data["expense"]]
     )
-    # 纵轴顶部取 500 的整数倍，刻度从顶部到 0 固定按 500 递减
-    top = max(TICK_STEP, math.ceil(max_value / TICK_STEP) * TICK_STEP)
-    ticks = [top - i * TICK_STEP for i in range(int(top / TICK_STEP) + 1)]
+    top, step, ticks = _axis_range(bar_values)
 
     plot_h = CHART_HEIGHT - LABEL_SPACE   # 柱体实际可用绘图高度
     # 柱基线距分组底部的高度：KEY_SPACE + 上下 spacing + 分隔线
@@ -162,7 +233,7 @@ def build_histogram(bills: pd.DataFrame, group: str) -> ft.Control:
 
     y_axis = ft.Column(
         [
-            ft.Text(_tick_label(value), size=9, color=MUTED_COLOR)
+            ft.Text(_axis_label(value, step), size=9, color=MUTED_COLOR)
             for value in ticks
         ],
         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
@@ -184,12 +255,10 @@ def build_histogram(bills: pd.DataFrame, group: str) -> ft.Control:
     for _, row in data.iterrows():
         income = float(row["income"])
         expense = float(row["expense"])
-        income_h = income / top * plot_h if income else 0.0
-        expense_h = expense / top * plot_h if expense else 0.0
         bars = ft.Row(
             [
-                _bar(income, income_h, INCOME_COLOR),
-                _bar(expense, expense_h, EXPENSE_COLOR),
+                _bar(income, top, plot_h, INCOME_COLOR),
+                _bar(expense, top, plot_h, EXPENSE_COLOR),
             ],
             spacing=4,
             alignment=ft.MainAxisAlignment.CENTER,
@@ -243,13 +312,11 @@ def build_line_chart(bills: pd.DataFrame, group: str) -> ft.Control:
     if data.empty:
         return empty_state("暂无数据", icon=ft.Icons.SHOW_CHART)
 
-    max_value = max(
-        float(data["income"].max()),
-        float(data["expense"].max()),
-        0.0,
+    bar_values = (
+        [float(v) for v in data["income"]]
+        + [float(v) for v in data["expense"]]
     )
-    top = max(TICK_STEP, math.ceil(max_value / TICK_STEP) * TICK_STEP)
-    ticks = [top - i * TICK_STEP for i in range(int(top / TICK_STEP) + 1)]
+    top, step, ticks = _axis_range(bar_values)
 
     plot_top = LABEL_SPACE
     plot_h = CHART_HEIGHT - LABEL_SPACE - KEY_SPACE
@@ -263,7 +330,8 @@ def build_line_chart(bills: pd.DataFrame, group: str) -> ft.Control:
         return i * step_x + step_x / 2.0
 
     def point_y(value: float) -> float:
-        return plot_bottom - value / top * plot_h
+        clamped = min(value, top)
+        return plot_bottom - clamped / top * plot_h
 
     shapes: list[cv.Shape] = [
         cv.Line(
@@ -282,15 +350,36 @@ def build_line_chart(bills: pd.DataFrame, group: str) -> ft.Control:
                 )
             )
         for (x, y), v in zip(points, values):
+            truncated = v > top + 1e-9
             shapes.append(
                 cv.Circle(
                     x, y, radius=3,
                     paint=ft.Paint(color=color, style=ft.PaintingStyle.FILL),
                 )
             )
+            if truncated:
+                shapes.append(
+                    cv.Line(
+                        x - 4, y - 4, x + 4, y + 4,
+                        paint=ft.Paint(
+                            color=ft.Colors.WHITE, stroke_width=2
+                        ),
+                    )
+                )
+                shapes.append(
+                    cv.Line(
+                        x - 4, y + 4, x + 4, y - 4,
+                        paint=ft.Paint(
+                            color=ft.Colors.WHITE, stroke_width=2
+                        ),
+                    )
+                )
+            label = (
+                "↑" + _amount_text(v) if truncated else _amount_text(v)
+            )
             shapes.append(
                 cv.Text(
-                    x, y - 14, _amount_text(v),
+                    x, y - 14, label,
                     style=ft.TextStyle(
                         size=8, color=color, weight=ft.FontWeight.W_600
                     ),
@@ -316,7 +405,7 @@ def build_line_chart(bills: pd.DataFrame, group: str) -> ft.Control:
 
     y_axis = ft.Column(
         [
-            ft.Text(_tick_label(value), size=9, color=MUTED_COLOR)
+            ft.Text(_axis_label(value, step), size=9, color=MUTED_COLOR)
             for value in ticks
         ],
         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
