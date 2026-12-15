@@ -46,7 +46,12 @@ PAGE_BUILDERS = {
 
 NAV_INDEX = {key: index for index, (key, _, _) in enumerate(NAV_ITEMS)}
 
-BACK_TITLES = {"bills": "账单明细", "stats": "统计"}
+BACK_TITLES = {
+    "bills": "账单明细",
+    "stats": "统计",
+    "mine": "我的",
+    "ai": "AI 分析",
+}
 
 MOBILE_NAV_ITEMS = [
     ("home", "首页", ft.Icons.DASHBOARD),

@@ -19,6 +19,13 @@ from ui.components.common import (
 from utils.exporter import DEFAULT_BACKUP_DIR, backup_database
 
 
+def _page_width(page) -> float:
+    width = getattr(page, "width", None)
+    if isinstance(width, (int, float)):
+        return float(width)
+    return 390.0
+
+
 def build(page: ft.Page, state: AppState) -> ft.Control:
     bills = load_bills(state.db_path)
     summary = summarize(bills)
@@ -92,9 +99,13 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         height=44,
     )
 
+    header: list[ft.Control] = []
+    if _page_width(page) >= 900:
+        header.append(page_title("我的", "本地数据与隐私说明"))
+
     return ft.Column(
         [
-            page_title("我的", "本地数据与隐私说明"),
+            *header,
             section_title("数据存储"),
             ft.Container(
                 padding=16,

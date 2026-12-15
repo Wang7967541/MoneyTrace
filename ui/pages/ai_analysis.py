@@ -16,6 +16,13 @@ from ui.components.common import (
 from utils.exceptions import AIError
 
 
+def _page_width(page) -> float:
+    width = getattr(page, "width", None)
+    if isinstance(width, (int, float)):
+        return float(width)
+    return 390.0
+
+
 def build(page: ft.Page, state: AppState) -> ft.Control:
     status = get_ai_status()
 
@@ -75,9 +82,13 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         )
         status_color = EXPENSE_COLOR
 
+    header: list[ft.Control] = []
+    if _page_width(page) >= 900:
+        header.append(page_title("AI 分析", "基于聚合统计生成消费建议"))
+
     return ft.Column(
         [
-            page_title("AI 分析", "基于聚合统计生成消费建议"),
+            *header,
             ft.Container(
                 padding=16,
                 border_radius=12,
