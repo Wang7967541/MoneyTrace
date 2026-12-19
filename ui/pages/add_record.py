@@ -18,6 +18,8 @@ from ui.components.common import (
     EXPENSE_COLOR,
     INCOME_COLOR,
     MUTED_COLOR,
+    NUM_FONT,
+    PRIMARY,
     TEXT_PRIMARY,
     WARM_GOLD,
     AppState,
@@ -26,7 +28,7 @@ from ui.components.common import (
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 DISPLAY_TIME_FORMAT = "%Y-%m-%d %H:%M"
-LINE_COLOR = "#E5E7EB"
+LINE_COLOR = "#E3E8EF"
 DEFAULT_EXPENSE_CATEGORY = "餐饮美食"
 DEFAULT_PLATFORM = "其他"
 PLATFORM_CHOICES = ("微信", "支付宝", "其他")
@@ -171,7 +173,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         "收入", size=18, weight=ft.FontWeight.NORMAL, color=MUTED_COLOR
     )
     expense_line = ft.Container(
-        width=28, height=3, border_radius=2, bgcolor=BRAND_START
+        width=28, height=3, border_radius=2, bgcolor=PRIMARY
     )
     income_line = ft.Container(
         width=28, height=3, border_radius=2, bgcolor=ft.Colors.TRANSPARENT
@@ -183,6 +185,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         color=EXPENSE_COLOR,
         border=ft.NoInputBorder(),
         content_padding=ft.Padding(left=0, top=0, right=0, bottom=0),
+
     )
     amount_line = ft.Container(height=2, bgcolor=EXPENSE_COLOR, border_radius=1)
 
@@ -222,7 +225,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         icon=ft.Icons.CHECK,
         height=48,
         width=200,
-        style=ft.ButtonStyle(bgcolor=WARM_GOLD, color=ft.Colors.WHITE),
+        style=ft.ButtonStyle(bgcolor=PRIMARY, color=ft.Colors.WHITE),
     )
 
     recent_list = ft.Column(spacing=8)
@@ -298,7 +301,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                         "是",
                         on_click=lambda e: do_import_draft(draft),
                         style=ft.ButtonStyle(
-                            bgcolor=WARM_GOLD, color=ft.Colors.WHITE
+                            bgcolor=PRIMARY, color=ft.Colors.WHITE
                         ),
                     ),
                 ],
@@ -359,7 +362,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             recent_list,
             ft.Text(
                 "速记草稿不进入正式账单，不影响统计与资产。",
-                size=10,
+                size=12,
                 color=MUTED_COLOR,
             ),
         ],
@@ -472,7 +475,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         )
         expense_text.color = TEXT_PRIMARY if is_expense else MUTED_COLOR
         expense_line.bgcolor = (
-            BRAND_START if is_expense else ft.Colors.TRANSPARENT
+            PRIMARY if is_expense else ft.Colors.TRANSPARENT
         )
 
         income_text.size = 18 if is_expense else 22
@@ -481,7 +484,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         )
         income_text.color = MUTED_COLOR if is_expense else TEXT_PRIMARY
         income_line.bgcolor = (
-            ft.Colors.TRANSPARENT if is_expense else BRAND_START
+            ft.Colors.TRANSPARENT if is_expense else PRIMARY
         )
 
         amount_color = EXPENSE_COLOR if is_expense else INCOME_COLOR
@@ -626,7 +629,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                         "是",
                         on_click=lambda e: persist(record, True),
                         style=ft.ButtonStyle(
-                            bgcolor=WARM_GOLD,
+                            bgcolor=PRIMARY,
                             color=ft.Colors.WHITE,
                         ),
                     ),
