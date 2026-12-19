@@ -9,10 +9,15 @@ from core.classifier.categories import (
 )
 from database.db_manager import DBManager
 from ui.components.common import (
-    ACCENT_COLOR,
     EXPENSE_COLOR,
     INCOME_COLOR,
     MUTED_COLOR,
+    NUM_FONT,
+    PRIMARY,
+    RADIUS_CARD,
+    RADIUS_INPUT,
+    SHADOW_SOFT,
+    SURFACE,
     TEXT_PRIMARY,
     AppState,
     bill_row,
@@ -64,6 +69,11 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         hint_text="搜索对方 / 商品 / 备注",
         prefix_icon=ft.Icons.SEARCH,
         dense=True,
+        border=ft.NoInputBorder(),
+        filled=True,
+        fill_color=SURFACE,
+        content_padding=ft.Padding(left=12, top=8, right=12, bottom=8),
+        text_size=14,
         on_change=lambda e: refresh(),
         expand=True,
     )
@@ -82,9 +92,10 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
     def make_panel_inner() -> ft.Container:
         return ft.Container(
             visible=False,
-            bgcolor=ft.Colors.WHITE,
+            bgcolor=SURFACE,
             padding=ft.Padding(left=10, top=10, right=10, bottom=10),
-            border_radius=10,
+            border_radius=RADIUS_CARD,
+            shadow=SHADOW_SOFT,
             content=None,
         )
 
@@ -124,6 +135,15 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             if selected["category"] != ALL
             else "分类"
         )
+        time_text.color = (
+            PRIMARY if selected["time_group"] else TEXT_PRIMARY
+        )
+        platform_text.color = (
+            PRIMARY if selected["platform"] != ALL else TEXT_PRIMARY
+        )
+        category_text.color = (
+            PRIMARY if selected["category"] != ALL else TEXT_PRIMARY
+        )
         time_icon.icon = (
             ft.Icons.ARROW_DROP_UP
             if active["key"] == "time"
@@ -160,12 +180,13 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
     def _stat(label: str, value: float, color) -> ft.Control:
         return ft.Row(
             [
-                ft.Text(label, size=10, color=MUTED_COLOR),
+                ft.Text(label, size=12, color=MUTED_COLOR),
                 ft.Text(
                     format_money(value),
                     size=12,
                     weight=ft.FontWeight.W_600,
                     color=color,
+                    font_family=NUM_FONT,
                 ),
             ],
             spacing=3,
@@ -205,7 +226,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                     ),
                     ft.Container(expand=True),
                     ft.Text(
-                        f"共 {count} 笔", size=11, color=MUTED_COLOR
+                        f"共 {count} 笔", size=12, color=MUTED_COLOR
                     ),
                 ],
                 spacing=6,
@@ -216,7 +237,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         if filter_info:
             info.append(
                 ft.Text(
-                    f"筛选：{filter_info}", size=10, color=MUTED_COLOR
+                    f"筛选：{filter_info}", size=12, color=MUTED_COLOR
                 )
             )
         info.append(
@@ -231,9 +252,10 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         )
         return ft.Container(
             on_click=toggle_group,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-            border_radius=8,
+            bgcolor=SURFACE,
+            border_radius=RADIUS_CARD,
             padding=ft.Padding(left=12, top=8, right=12, bottom=8),
+            shadow=SHADOW_SOFT,
             content=ft.Row(
                 [
                     ft.Container(
@@ -254,7 +276,10 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
     def render_bills(bills) -> list[ft.Control]:
         if bills.empty:
             return [
-                empty_state("没有匹配的账单", icon=ft.Icons.SEARCH_OFF)
+                empty_state(
+                    "没有匹配的账单，试试更换关键词或筛选条件",
+                    icon=ft.Icons.SEARCH_OFF,
+                )
             ]
 
         data = bills.sort_values("trade_time", ascending=False)
@@ -356,7 +381,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                     ft.Icon(
                         ft.Icons.CHECK,
                         size=16,
-                        color=ft.Colors.GREEN,
+                        color=PRIMARY,
                         visible=selected_flag,
                     ),
                 ],
@@ -508,14 +533,9 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         )
 
     filter_bar = ft.Container(
-        bgcolor=ft.Colors.WHITE,
+        bgcolor=SURFACE,
         padding=ft.Padding(left=4, top=10, right=4, bottom=10),
-        shadow=ft.BoxShadow(
-            blur_radius=8,
-            spread_radius=0,
-            color=ft.Colors.with_opacity(0.06, ft.Colors.BLACK),
-            offset=ft.Offset(0, -2),
-        ),
+        shadow=SHADOW_SOFT,
         content=ft.Row(
             [
                 filter_button(time_text, time_icon, "time"),
