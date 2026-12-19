@@ -12,6 +12,7 @@ from ui.components.common import (
     AppState,
     DEFAULT_DB_PATH,
     PAGE_BG,
+    SHADOW_SOFT,
     TEXT_PRIMARY,
     WARM_GOLD,
 )
@@ -51,6 +52,7 @@ BACK_TITLES = {
     "stats": "统计",
     "mine": "我的",
     "ai": "AI 分析",
+    "upload": "账单导入",
 }
 
 MOBILE_NAV_ITEMS = [
@@ -82,12 +84,7 @@ def _mobile_nav_item(
             border_radius=ICON_BOX_SIZE / 2,
             bgcolor=WARM_GOLD,
             alignment=ft.Alignment.CENTER,
-            shadow=ft.BoxShadow(
-                blur_radius=8,
-                spread_radius=0,
-                color=ft.Colors.with_opacity(0.25, ft.Colors.AMBER),
-                offset=ft.Offset(0, 2),
-            ),
+            shadow=SHADOW_SOFT,
             content=ft.Icon(ft.Icons.ADD, color=ft.Colors.WHITE, size=28),
         )
     else:
@@ -107,7 +104,7 @@ def _mobile_nav_item(
                 icon_control,
                 ft.Text(
                     label,
-                    size=10,
+                    size=12,
                     color=color,
                     weight=(
                         ft.FontWeight.W_600
@@ -127,12 +124,7 @@ def _mobile_nav_bar(selected_key: str, on_tap) -> ft.Control:
     return ft.Container(
         bgcolor=ft.Colors.WHITE,
         padding=ft.Padding(left=4, top=6, right=4, bottom=8),
-        shadow=ft.BoxShadow(
-            blur_radius=10,
-            spread_radius=0,
-            color=ft.Colors.with_opacity(0.06, ft.Colors.BLACK),
-            offset=ft.Offset(0, -2),
-        ),
+        shadow=SHADOW_SOFT,
         content=ft.Row(
             [
                 _mobile_nav_item(key, label, icon, selected_key, on_tap)
@@ -243,4 +235,7 @@ def main(page: ft.Page) -> None:
 
 
 if __name__ == "__main__":
-    ft.run(main)
+    ft.run(
+        main,
+        assets_dir=str(Path(__file__).resolve().parents[1] / "assets"),
+    )
