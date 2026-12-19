@@ -12,6 +12,10 @@ from ui.components.common import (
     EXPENSE_COLOR,
     INCOME_COLOR,
     MUTED_COLOR,
+    PRIMARY,
+    RADIUS_CARD,
+    SHADOW_SOFT,
+    SURFACE,
     TEXT_PRIMARY,
     AppState,
     empty_state,
@@ -30,9 +34,11 @@ LABEL_SPACE = 18       # 柱顶金额文字预留高度
 KEY_SPACE = 18         # 横轴分组标签高度
 POINT_WIDTH = 56       # 折线图每个数据点的横向间距
 PIE_DIMENSIONS = ["时间", "分类", "平台"]
+# 扇形配色：柔和浅色、色相均匀分散（相邻扇区色相相差约 108°），
+# 让分类较多时也能一眼区分，且整体偏浅不刺眼。
 PIE_COLORS = [
-    "#22C55E", "#3B82F6", "#F59E0B", "#EF4444", "#8B5CF6",
-    "#14B8A6", "#EC4899", "#F97316", "#06B6D4", "#84CC16",
+    "#DF9090", "#A0DF90", "#90B0DF", "#DF90BF", "#CFDF90",
+    "#90DFDF", "#CF90DF", "#DFBF90", "#90DFB0", "#A090DF",
 ]
 MIN_PIE_DEG = 2.0  # 饼图极小扇区的最小可见角度(度)，避免颜色「消失」
 
@@ -144,7 +150,7 @@ def _legend() -> ft.Control:
                         width=10, height=10, bgcolor=INCOME_COLOR,
                         border_radius=2,
                     ),
-                    ft.Text("收入", size=10, color=MUTED_COLOR),
+                    ft.Text("收入", size=12, color=MUTED_COLOR),
                 ],
                 spacing=4,
             ),
@@ -154,7 +160,7 @@ def _legend() -> ft.Control:
                         width=10, height=10, bgcolor=EXPENSE_COLOR,
                         border_radius=2,
                     ),
-                    ft.Text("支出", size=10, color=MUTED_COLOR),
+                    ft.Text("支出", size=12, color=MUTED_COLOR),
                 ],
                 spacing=4,
             ),
@@ -599,7 +605,12 @@ def _pie_section(
 ) -> tuple[ft.Control, ft.Control]:
     """构建一个带 时间/分类/平台 切换的扇形图区块，返回 (标题行, 图表容器)。"""
     state = {"value": "时间"}
-    holder = ft.Container()
+    holder = ft.Container(
+        padding=12,
+        border_radius=RADIUS_CARD,
+        bgcolor=SURFACE,
+        shadow=SHADOW_SOFT,
+    )
     tab_texts: dict[str, ft.Text] = {}
 
     def update_tabs() -> None:
@@ -647,8 +658,18 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
 
 
     group_state = {"value": "月"}
-    chart_holder = ft.Container()
-    line_holder = ft.Container()
+    chart_holder = ft.Container(
+        padding=12,
+        border_radius=RADIUS_CARD,
+        bgcolor=SURFACE,
+        shadow=SHADOW_SOFT,
+    )
+    line_holder = ft.Container(
+        padding=12,
+        border_radius=RADIUS_CARD,
+        bgcolor=SURFACE,
+        shadow=SHADOW_SOFT,
+    )
     tab_texts: dict[str, ft.Text] = {}
 
 
@@ -713,7 +734,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                     ),
                     metric_card(
                         "笔数", str(summary["count"]),
-                        ft.Icons.RECEIPT_LONG, ft.Colors.BLUE,
+                        ft.Icons.RECEIPT_LONG, PRIMARY,
                     ),
                 ],
                 spacing=12,
