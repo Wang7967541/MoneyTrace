@@ -8,19 +8,58 @@ import pandas as pd
 
 from database.db_manager import DBManager, DEFAULT_DB_PATH
 
-PAGE_BG = "#F7F9FA"
-TEXT_PRIMARY = "#1A1A1A"
-TEXT_SECONDARY = "#9CA3AF"
+PAGE_BG = "#F4F7FB"
+TEXT_PRIMARY = "#1E2A3B"
+TEXT_SECONDARY = "#64748B"
 BRAND_START = "#2DD4BF"
 BRAND_END = "#3B82F6"
 WARM_GOLD = "#E8A33D"
 WARM_GOLD_LIGHT = "#F7C873"
 CARD_BG = ft.Colors.WHITE
 
-INCOME_COLOR = ft.Colors.GREEN
-EXPENSE_COLOR = ft.Colors.RED
+# ---- 设计系统 tokens（取自 assets/icon.png：蓝主 / 青绿辅 / 暖金点缀 / 紫辅）----
+BLUE = "#3B82F6"
+BLUE_WEAK = "#EAF1FE"
+TEAL = "#14B8A6"
+TEAL_WEAK = "#E3F6F3"
+GOLD = "#E8A33D"
+GOLD_WEAK = "#FDF1DC"
+PURPLE = "#6C63FF"
+PURPLE_WEAK = "#EEEBFE"
+
+PRIMARY = BLUE               # 主交互色（蓝）
+PRIMARY_HOVER = "#2563EB"
+PRIMARY_WEAK = BLUE_WEAK
+CARD_DARK = "#1E2235"        # 财务卡深海军蓝（呼应图标底色）
+ACCENT_GOLD = "#F5B041"      # 暖金点缀（呼应图标金币）
+SURFACE = ft.Colors.WHITE
+SURFACE_MUTED = "#EEF1F6"
+BORDER = "#E3E8EF"
+DIVIDER = "#EEF1F6"
+
+INCOME_COLOR = "#16A34A"     # 收入绿
+EXPENSE_COLOR = "#DC2626"    # 支出红
 MUTED_COLOR = TEXT_SECONDARY
-ACCENT_COLOR = ft.Colors.GREEN
+ACCENT_COLOR = PRIMARY
+
+# ---- 一致性 tokens（圆角 / 阴影 / 字号字阶）----
+RADIUS_CARD = 12
+RADIUS_BUTTON = 10
+RADIUS_INPUT = 8
+SHADOW_SOFT = ft.BoxShadow(
+    blur_radius=10,
+    spread_radius=0,
+    color=ft.Colors.with_opacity(0.06, "#0F172A"),
+    offset=ft.Offset(0, 2),
+)
+FS_MICRO = 11
+FS_CAPTION = 12
+FS_BODY = 14
+FS_TITLE = 16
+FS_H2 = 18
+FS_H1 = 20
+FS_DISPLAY = 28
+NUM_FONT = "Consolas"  # 金额等宽数字字体（tabular，右对齐不抖动）
 
 PLATFORM_FILTERS: dict[str, str | None] = {
     "全部": None,
@@ -118,72 +157,55 @@ def finance_summary_card(
     calibration_time: str = "",
     on_edit: Callable | None = None,
 ) -> ft.Control:
-    """青绿到蓝色的渐变财务摘要卡。"""
-    white_80 = ft.Colors.with_opacity(0.8, ft.Colors.WHITE)
-    white_18 = ft.Colors.with_opacity(0.18, ft.Colors.WHITE)
-
+    """浅色渐变财务摘要卡（浅蓝→浅青→浅紫，鲜明清爽，深色文字保证可读）。"""
     return ft.Container(
-        border_radius=24,
+        border_radius=12,
         padding=20,
         gradient=ft.LinearGradient(
             begin=ft.Alignment.TOP_LEFT,
             end=ft.Alignment.BOTTOM_RIGHT,
-            colors=[BRAND_START, BRAND_END],
+            colors=["#E8F1FE", "#E3F6F3", "#EDE9FE"],
         ),
-        content=ft.Row(
+
+        content=ft.Column(
             [
-                ft.Column(
+                ft.Row(
                     [
-                        ft.Text("总资产", size=12, color=white_80),
-                        ft.Row(
-                            [
-                                ft.Text(
-                                    format_money(total_assets),
-                                    size=28,
-                                    weight=ft.FontWeight.BOLD,
-                                    color=ft.Colors.WHITE,
-                                ),
-                                ft.IconButton(
-                                    ft.Icons.EDIT,
-                                    icon_size=16,
-                                    icon_color=ft.Colors.WHITE,
-                                    on_click=on_edit,
-                                ),
-                            ],
-                            spacing=4,
-                        ),
-                        ft.Row(
-                            [
-                                _asset_metric("微信资产", wechat_assets, on_edit),
-                                _asset_metric("支付宝资产", alipay_assets, on_edit),
-                            ],
-                            spacing=8,
-                        ),
-                        ft.Row(
-                            [
-                                _asset_metric("其他资产", other_assets, on_edit),
-                                _calibration_metric(calibration_time),
-                            ],
-                            spacing=8,
+                        ft.Text("总资产", size=12, color=PRIMARY),
+                        ft.Container(expand=True),
+                        ft.IconButton(
+                            ft.Icons.EDIT,
+                            icon_size=16,
+                            icon_color=PRIMARY,
+                            on_click=on_edit,
                         ),
                     ],
-                    spacing=12,
-                    expand=True,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
-                ft.Container(
-                    width=72,
-                    height=72,
-                    border_radius=36,
-                    bgcolor=white_18,
-                    alignment=ft.Alignment.CENTER,
-                    content=ft.Icon(
-                        ft.Icons.ACCOUNT_BALANCE_WALLET,
-                        color=ft.Colors.WHITE,
-                        size=34,
-                    ),
+                ft.Text(
+                    format_money(total_assets),
+                    size=28,
+                    weight=ft.FontWeight.BOLD,
+                    color=TEXT_PRIMARY,
+                    font_family=NUM_FONT,
+                ),
+                ft.Container(height=1, bgcolor=BORDER),
+                ft.Row(
+                    [
+                        _asset_metric("微信资产", wechat_assets, on_edit),
+                        _asset_metric("支付宝资产", alipay_assets, on_edit),
+                    ],
+                    spacing=8,
+                ),
+                ft.Row(
+                    [
+                        _asset_metric("其他资产", other_assets, on_edit),
+                        _calibration_metric(calibration_time),
+                    ],
+                    spacing=8,
                 ),
             ],
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            spacing=12,
         ),
     )
 
@@ -196,8 +218,8 @@ def _asset_metric(label: str, value: float, on_click=None) -> ft.Control:
             [
                 ft.Text(
                     label,
-                    size=10,
-                    color=ft.Colors.with_opacity(0.8, ft.Colors.WHITE),
+                    size=12,
+                    color=TEXT_SECONDARY,
                     max_lines=1,
                     overflow=ft.TextOverflow.ELLIPSIS,
                 ),
@@ -205,9 +227,10 @@ def _asset_metric(label: str, value: float, on_click=None) -> ft.Control:
                     format_money(value),
                     size=13,
                     weight=ft.FontWeight.W_600,
-                    color=ft.Colors.WHITE,
+                    color=TEXT_PRIMARY,
                     max_lines=1,
                     overflow=ft.TextOverflow.ELLIPSIS,
+                    font_family=NUM_FONT,
                 ),
             ],
             spacing=2,
@@ -223,8 +246,8 @@ def _calibration_metric(value: str) -> ft.Control:
             [
                 ft.Text(
                     "校准时间",
-                    size=10,
-                    color=ft.Colors.with_opacity(0.8, ft.Colors.WHITE),
+                    size=12,
+                    color=TEXT_SECONDARY,
                     max_lines=1,
                     overflow=ft.TextOverflow.ELLIPSIS,
                 ),
@@ -232,7 +255,7 @@ def _calibration_metric(value: str) -> ft.Control:
                     display,
                     size=11,
                     weight=ft.FontWeight.W_600,
-                    color=ft.Colors.WHITE,
+                    color=TEXT_PRIMARY,
                     max_lines=2,
                     overflow=ft.TextOverflow.ELLIPSIS,
                 ),
@@ -253,15 +276,10 @@ def quick_action_card(
     return ft.Container(
         col={"xs": 6, "md": 6},
         bgcolor=CARD_BG,
-        border_radius=16,
+        border_radius=12,
         padding=20,
         on_click=on_click,
-        shadow=ft.BoxShadow(
-            blur_radius=10,
-            spread_radius=0,
-            color=ft.Colors.with_opacity(0.06, ft.Colors.BLACK),
-            offset=ft.Offset(0, 2),
-        ),
+        shadow=SHADOW_SOFT,
         content=ft.Column(
             [
                 ft.Container(
@@ -289,7 +307,7 @@ def empty_state(
 ) -> ft.Control:
     return ft.Container(
         padding=28,
-        border_radius=16,
+        border_radius=RADIUS_CARD,
         bgcolor=ft.Colors.WHITE,
         content=ft.Column(
             [
@@ -315,31 +333,36 @@ def metric_card(
     subtitle: str = "",
 ) -> ft.Control:
     details: list[ft.Control] = [
-        ft.Text(value, size=20, weight=ft.FontWeight.BOLD, color=color),
+        ft.Text(
+            value,
+            size=20,
+            weight=ft.FontWeight.BOLD,
+            color=color,
+            font_family=NUM_FONT,
+        ),
     ]
     if subtitle:
         details.append(ft.Text(subtitle, size=11, color=MUTED_COLOR))
 
     return ft.Container(
         col={"xs": 6, "md": 3},
-        content=ft.Card(
-            elevation=1,
-            bgcolor=ft.Colors.WHITE,
-            content=ft.Container(
-                padding=14,
-                content=ft.Column(
-                    [
-                        ft.Row(
-                            [
-                                ft.Icon(icon, size=16, color=color),
-                                ft.Text(title, size=12, color=MUTED_COLOR),
-                            ],
-                            spacing=6,
-                        ),
-                        *details,
-                    ],
-                    spacing=6,
-                ),
+        content=ft.Container(
+            padding=14,
+            border_radius=RADIUS_CARD,
+            bgcolor=SURFACE,
+            shadow=SHADOW_SOFT,
+            content=ft.Column(
+                [
+                    ft.Row(
+                        [
+                            ft.Icon(icon, size=16, color=color),
+                            ft.Text(title, size=12, color=MUTED_COLOR),
+                        ],
+                        spacing=6,
+                    ),
+                    *details,
+                ],
+                spacing=6,
             ),
         ),
     )
@@ -363,14 +386,9 @@ def bill_row(row: pd.Series) -> ft.Control:
 
     return ft.Container(
         padding=12,
-        border_radius=14,
+        border_radius=RADIUS_CARD,
         bgcolor=ft.Colors.WHITE,
-        shadow=ft.BoxShadow(
-            blur_radius=8,
-            spread_radius=0,
-            color=ft.Colors.with_opacity(0.05, ft.Colors.BLACK),
-            offset=ft.Offset(0, 2),
-        ),
+        shadow=SHADOW_SOFT,
         content=ft.Row(
             [
                 ft.Column(
@@ -403,6 +421,7 @@ def bill_row(row: pd.Series) -> ft.Control:
                             size=14,
                             weight=ft.FontWeight.BOLD,
                             color=color,
+                            font_family=NUM_FONT,
                         ),
                         ft.Text(
                             " · ".join(
