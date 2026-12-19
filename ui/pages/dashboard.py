@@ -1,13 +1,34 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 import flet as ft
+import pandas as pd
 
 from service.assets_service import calculate_current_assets
 
 from ui.components.common import (
+    BLUE,
+    BLUE_WEAK,
+    EXPENSE_COLOR,
+    GOLD,
+    GOLD_WEAK,
+    INCOME_COLOR,
+    MUTED_COLOR,
+    NUM_FONT,
+    PRIMARY,
+    PURPLE,
+    PURPLE_WEAK,
+    RADIUS_CARD,
+    SHADOW_SOFT,
+    SURFACE,
+    TEAL,
+    TEAL_WEAK,
+    TEXT_PRIMARY,
     AppState,
     app_header,
     finance_summary_card,
+    format_money,
     load_bills,
     quick_action_card,
 )
@@ -18,6 +39,23 @@ from utils.user_settings import (
 )
 
 
+def _overview_metric(label: str, value: float, color) -> ft.Control:
+    return ft.Column(
+        [
+            ft.Text(label, size=12, color=MUTED_COLOR),
+            ft.Text(
+                format_money(value),
+                size=18,
+                weight=ft.FontWeight.W_600,
+                color=color,
+                font_family=NUM_FONT,
+            ),
+        ],
+        spacing=2,
+        expand=True,
+    )
+
+
 def build(page: ft.Page, state: AppState) -> ft.Control:
     bills = load_bills(state.db_path)
 
@@ -25,6 +63,67 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
     updated_at = get_assets_updated_at()
     assets = calculate_current_assets(bills, base_assets, updated_at)
     total_assets = round(sum(assets.values()), 2)
+
+    now = datetime.now()
+    month_label = now.strftime("%Y年%m月")
+    month_prefix = now.strftime("%Y-%m")
+    if bills is not None and not bills.empty:
+        month_bills = bills[
+            bills["trade_time"].astype(str).str.startswith(month_prefix)
+        ]
+    else:
+        month_bills = bills
+    if month_bills is not None and not month_bills.empty:
+        m_amounts = pd.to_numeric(
+            month_bills["amount"], errors="coerce"
+        ).fillna(0.0)
+        month_income = float(
+            m_amounts[month_bills["income_expense"] == "收入"].sum()
+        )
+        month_expense = float(
+            m_amounts[month_bills["income_expense"] == "支出"].sum()
+        )
+        month_count = len(month_bills)
+    else:
+        month_income = 0.0
+        month_expense = 0.0
+        month_count = 0
+    month_net = month_income - month_expense
+    net_color = INCOME_COLOR if month_net >= 0 else EXPENSE_COLOR
+
+    overview_card = ft.Container(
+        padding=16,
+        border_radius=RADIUS_CARD,
+        bgcolor=SURFACE,
+        shadow=SHADOW_SOFT,
+        content=ft.Column(
+            [
+                ft.Row(
+                    [
+                        ft.Text(
+                            f"本月概况 · {month_label}",
+                            size=14,
+                            weight=ft.FontWeight.W_600,
+                            color=TEXT_PRIMARY,
+                        ),
+                        ft.Container(expand=True),
+                        ft.Text(
+                            f"共 {month_count} 笔", size=12, color=MUTED_COLOR
+                        ),
+                    ],
+                ),
+                ft.Row(
+                    [
+                        _overview_metric("收入", month_income, INCOME_COLOR),
+                        _overview_metric("支出", month_expense, EXPENSE_COLOR),
+                        _overview_metric("结余", month_net, net_color),
+                    ],
+                    spacing=8,
+                ),
+            ],
+            spacing=10,
+        ),
+    )
 
     def go(key: str) -> None:
         if state.navigate is not None:
@@ -121,26 +220,27 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                             calibration_time=updated_at,
                             on_edit=edit_assets,
                         ),
+                        overview_card,
                         ft.ResponsiveRow(
                             [
                                 quick_action_card(
                                     "账单导入", ft.Icons.UPLOAD_FILE,
-                                    ft.Colors.BLUE_100, ft.Colors.BLUE,
+                                    BLUE_WEAK, BLUE,
                                     lambda e: go("upload"),
                                 ),
                                 quick_action_card(
                                     "账单明细", ft.Icons.RECEIPT_LONG,
-                                    ft.Colors.GREEN_100, ft.Colors.GREEN,
+                                    TEAL_WEAK, TEAL,
                                     lambda e: go("bills"),
                                 ),
                                 quick_action_card(
                                     "统计分析", ft.Icons.BAR_CHART,
-                                    ft.Colors.AMBER_100, ft.Colors.AMBER,
+                                    GOLD_WEAK, GOLD,
                                     lambda e: go("stats"),
                                 ),
                                 quick_action_card(
                                     "AI分析", ft.Icons.SMART_TOY,
-                                    ft.Colors.PURPLE_100, ft.Colors.PURPLE,
+                                    PURPLE_WEAK, PURPLE,
                                     lambda e: go("ai"),
                                 ),
                             ],
