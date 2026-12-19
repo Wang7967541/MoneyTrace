@@ -9,9 +9,15 @@ from ui.components.common import (
     EXPENSE_COLOR,
     INCOME_COLOR,
     MUTED_COLOR,
+    PRIMARY,
+    PRIMARY_WEAK,
+    RADIUS_CARD,
+    SHADOW_SOFT,
+    SURFACE,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
     AppState,
     page_title,
-    section_title,
 )
 from utils.exceptions import AIError
 
@@ -23,114 +29,297 @@ def _page_width(page) -> float:
     return 390.0
 
 
+def _avatar(size: float = 34) -> ft.Control:
+    return ft.Container(
+        width=size,
+        height=size,
+        border_radius=size / 2,
+        bgcolor=PRIMARY_WEAK,
+        alignment=ft.Alignment.CENTER,
+        content=ft.Icon(ft.Icons.SMART_TOY, size=size * 0.5, color=PRIMARY),
+    )
+
+
+def _ai_bubble(content: ft.Control) -> ft.Control:
+    """AI 消息气泡：左侧头像 + 白色卡片气泡。"""
+    return ft.Row(
+        [
+            _avatar(),
+            ft.Container(
+                expand=True,
+                content=ft.Container(
+                    padding=12,
+                    border_radius=RADIUS_CARD,
+                    bgcolor=SURFACE,
+                    shadow=SHADOW_SOFT,
+                    content=content,
+                ),
+            ),
+        ],
+        spacing=8,
+        vertical_alignment=ft.CrossAxisAlignment.START,
+    )
+
+
+def _user_bubble(text: str) -> ft.Control:
+    """用户消息气泡：右对齐、主色气泡。"""
+    return ft.Row(
+        [
+            ft.Container(expand=True),
+            ft.Container(
+                padding=12,
+                border_radius=RADIUS_CARD,
+                bgcolor=PRIMARY,
+                content=ft.Text(text, size=14, color="#FFFFFF"),
+            ),
+        ],
+        vertical_alignment=ft.CrossAxisAlignment.START,
+    )
+
+
 def build(page: ft.Page, state: AppState) -> ft.Control:
     status = get_ai_status()
+    configured = bool(status["configured"])
 
-    result_text = ft.Text("尚未开始分析。", size=13, selectable=True)
-    sent_text = ft.Text(
-        "点击分析后，这里会显示实际发送给模型的内容。",
-        size=11,
-        color=MUTED_COLOR,
-        selectable=True,
+    messages = ft.Column(spacing=12, scroll=ft.ScrollMode.AUTO, expand=True)
+
+    def _add(bubble: ft.Control) -> None:
+        messages.controls.append(bubble)
+        page.update()
+
+    def _replace_last(bubble: ft.Control) -> None:
+        if messages.controls:
+            messages.controls[-1] = bubble
+        else:
+            messages.controls.append(bubble)
+        page.update()
+
+    # ---- 顶部助手卡 ----
+    if configured:
+        status_text = f"已连接 {status['model']}"
+        status_color = INCOME_COLOR
+    else:
+        status_text = "未配置模型（在 .env 填写 AI_API_KEY 后可用）"
+        status_color = EXPENSE_COLOR
+
+    header = ft.Container(
+        padding=14,
+        border_radius=RADIUS_CARD,
+        bgcolor=SURFACE,
+        shadow=SHADOW_SOFT,
+        content=ft.Row(
+            [
+                _avatar(44),
+                ft.Column(
+                    [
+                        ft.Text(
+                            "AI 记账助手",
+                            size=16,
+                            weight=ft.FontWeight.W_600,
+                            color=TEXT_PRIMARY,
+                        ),
+                        ft.Text(status_text, size=12, color=status_color),
+                    ],
+                    spacing=2,
+                    expand=True,
+                ),
+            ],
+            spacing=12,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
     )
+
+    # ---- 欢迎消息 ----
+    messages.controls.append(
+        _ai_bubble(
+            ft.Column(
+                [
+                    ft.Text(
+                        "你好，我是你的 AI 记账助手",
+                        size=14,
+                        weight=ft.FontWeight.W_600,
+                        color=TEXT_PRIMARY,
+                    ),
+                    ft.Text(
+                        "可以帮你分析消费、发现省钱空间；点下面的建议开始，"
+                        "或直接问我关于账单的问题。",
+                        size=13,
+                        color=TEXT_SECONDARY,
+                    ),
+                ],
+                spacing=4,
+            )
+        )
+    )
+
+    # ---- 输入栏 ----
+    input_field = ft.TextField(
+        hint_text="问问你的账单，如：本月花了多少？",
+        border=ft.NoInputBorder(),
+        filled=True,
+        fill_color=SURFACE,
+        content_padding=ft.Padding(left=14, top=10, right=14, bottom=10),
+        text_size=14,
+        color=TEXT_PRIMARY,
+        expand=True,
+    )
+
+    async def ask(question: str | None = None, e=None) -> None:
+        q = (question if question is not None else input_field.value) or ""
+        q = q.strip()
+        if not q:
+            return
+        input_field.value = ""
+        _add(_user_bubble(q))
+        _add(_ai_bubble(ft.Text("思考中…", size=13, color=MUTED_COLOR)))
+        await asyncio.sleep(0.2)
+        _replace_last(
+            _ai_bubble(
+                ft.Column(
+                    [
+                        ft.Text(
+                            "账单问答（RAG 检索）功能正在开发中",
+                            size=13,
+                            weight=ft.FontWeight.W_600,
+                            color=TEXT_PRIMARY,
+                        ),
+                        ft.Text(
+                            "之后可以用自然语言直接查询账单（例如「上个月餐饮花了多少」"
+                            "「对比 9 月和 10 月支出」）。现在可点下方"
+                            "「生成消费分析」获取整体分析。",
+                            size=13,
+                            color=TEXT_SECONDARY,
+                        ),
+                    ],
+                    spacing=4,
+                )
+            )
+        )
 
     async def run_analysis(e=None) -> None:
         run_button.disabled = True
-        result_text.value = "正在分析…"
-        result_text.color = MUTED_COLOR
+        _add(_user_bubble("帮我分析一下我的消费"))
+        _add(_ai_bubble(ft.Text("正在分析账单…", size=13, color=MUTED_COLOR)))
         page.update()
-
         try:
             analysis = await asyncio.to_thread(analyze_bills, state.db_path)
         except AIError as exc:
-            result_text.value = f"分析失败：{exc}"
-            result_text.color = EXPENSE_COLOR
-        except Exception as exc:
-            result_text.value = f"分析失败：{type(exc).__name__}: {exc}"
-            result_text.color = EXPENSE_COLOR
+            _replace_last(
+                _ai_bubble(ft.Text(f"分析失败：{exc}", size=13, color=EXPENSE_COLOR))
+            )
+        except Exception as exc:  # noqa: BLE001
+            _replace_last(
+                _ai_bubble(
+                    ft.Text(
+                        f"分析失败：{type(exc).__name__}: {exc}",
+                        size=13,
+                        color=EXPENSE_COLOR,
+                    )
+                )
+            )
         else:
-            result_text.value = analysis.content
-            result_text.color = None
-            sent_text.value = analysis.sent_summary
-            sent_text.color = MUTED_COLOR
+            _replace_last(
+                _ai_bubble(
+                    ft.Column(
+                        [
+                            ft.Text(
+                                analysis.content,
+                                size=13,
+                                color=TEXT_PRIMARY,
+                                selectable=True,
+                            ),
+                            ft.ExpansionTile(
+                                title=ft.Text(
+                                    "查看发送给模型的内容",
+                                    size=12,
+                                    color=MUTED_COLOR,
+                                ),
+                                controls=[
+                                    ft.Container(
+                                        padding=8,
+                                        content=ft.Text(
+                                            analysis.sent_summary,
+                                            size=11,
+                                            color=MUTED_COLOR,
+                                            selectable=True,
+                                        ),
+                                    )
+                                ],
+                            ),
+                        ],
+                        spacing=6,
+                    )
+                )
+            )
         finally:
             run_button.disabled = False
             page.update()
 
     run_button = ft.FilledButton(
-        "开始分析",
-        icon=ft.Icons.SMART_TOY,
+        "生成消费分析",
+        icon=ft.Icons.AUTO_AWESOME,
         on_click=run_analysis,
-        disabled=not status["configured"],
+        disabled=not configured,
         height=44,
+        style=ft.ButtonStyle(bgcolor=PRIMARY, color="#FFFFFF"),
     )
 
-    if status["configured"]:
-        scope = (
-            "发送商户/商品名称"
-            if status["send_merchant_details"]
-            else "仅发送聚合统计"
+    def _chip(label: str, question: str) -> ft.Control:
+        return ft.Container(
+            padding=ft.Padding(left=12, top=7, right=12, bottom=7),
+            border_radius=999,
+            bgcolor=PRIMARY_WEAK,
+            on_click=lambda e: page.run_task(ask, question),
+            content=ft.Text(label, size=13, color=PRIMARY),
         )
-        status_text = (
-            f"已配置：{status['model']} @ {status['base_url']}（{scope}）"
-        )
-        status_color = INCOME_COLOR
-    else:
-        status_text = (
-            "未配置模型。复制 .env.example 为 .env 并填写 AI_API_KEY，"
-            "重启应用后即可使用。API Key 只保存在本地 .env，不会上传。"
-        )
-        status_color = EXPENSE_COLOR
 
-    header: list[ft.Control] = []
+    chips = ft.Row(
+        [
+            _chip("本月花在哪", "本月花在哪？各类支出占比如何？"),
+            _chip("省钱建议", "根据我的账单，给我一些省钱建议。"),
+            _chip("收支对比", "帮我对比最近几个月的收入和支出。"),
+        ],
+        spacing=8,
+        wrap=True,
+    )
+
+    input_bar = ft.Container(
+        padding=ft.Padding(left=8, top=8, right=8, bottom=8),
+        border_radius=RADIUS_CARD,
+        bgcolor=SURFACE,
+        shadow=SHADOW_SOFT,
+        content=ft.Row(
+            [
+                input_field,
+                ft.IconButton(
+                    ft.Icons.SEND_ROUNDED,
+                    icon_color=PRIMARY,
+                    icon_size=20,
+                    tooltip="发送",
+                    on_click=lambda e: page.run_task(ask, None, e),
+                ),
+            ],
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+    )
+
+    header_controls: list[ft.Control] = []
     if _page_width(page) >= 900:
-        header.append(page_title("AI 分析", "基于聚合统计生成消费建议"))
+        header_controls.append(page_title("AI 分析", "对话式 AI 记账助手"))
 
     return ft.Column(
         [
-            *header,
-            ft.Container(
-                padding=16,
-                border_radius=12,
-                bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-                content=ft.Column(
-                    [
-                        ft.Text(status_text, size=12, color=status_color),
-                        run_button,
-                    ],
-                    spacing=12,
-                ),
+            *header_controls,
+            header,
+            chips,
+            messages,
+            ft.Text(
+                "AI 仅接收脱敏聚合统计，不上传交易单号、备注、账号与精确时间。",
+                size=11,
+                color=MUTED_COLOR,
             ),
-            section_title("分析结果"),
-            ft.Container(
-                padding=16,
-                border_radius=12,
-                bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-                content=result_text,
-            ),
-            section_title("发送给模型的内容"),
-            ft.Container(
-                padding=16,
-                border_radius=12,
-                bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-                content=sent_text,
-            ),
-            section_title("隐私说明"),
-            ft.Container(
-                padding=16,
-                border_radius=12,
-                bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-                content=ft.Text(
-                    "不会发送交易单号、备注、对方账号和精确交易时间。\n"
-                    "默认发送聚合统计与商户/商品名称；如需最小化，可在 .env 中设置 "
-                    "AI_SEND_MERCHANT_DETAILS=false。\n"
-                    "分析结果只展示在界面上，不会写回数据库。",
-                    size=12,
-                    color=MUTED_COLOR,
-                ),
-            ),
+            input_bar,
         ],
-        scroll=ft.ScrollMode.ADAPTIVE,
+        spacing=12,
         expand=True,
-        spacing=14,
     )
