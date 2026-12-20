@@ -10,6 +10,13 @@ from utils.config import AIConfig
 from utils.exceptions import AIError
 
 
+def _as_int(value) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
 class OpenAICompatibleClient:
     """OpenAI Chat Completions 兼容客户端。
 
@@ -36,6 +43,16 @@ class OpenAICompatibleClient:
         max_tokens: int = 800,
         temperature: float = 0.3,
     ) -> str:
+        text, _ = self.chat_with_usage(messages, max_tokens, temperature)
+        return text
+
+    def chat_with_usage(
+        self,
+        messages: list[dict[str, str]],
+        max_tokens: int = 800,
+        temperature: float = 0.3,
+    ) -> tuple[str, dict[str, int]]:
+        """发起对话请求，返回 (文本, token 用量)。"""
         payload = {
             "model": self.model,
             "messages": messages,
@@ -76,7 +93,15 @@ class OpenAICompatibleClient:
         text = str(content).strip()
         if not text:
             raise AIError("模型返回了空结果")
-        return text
+
+        raw = data.get("usage") if isinstance(data, dict) else None
+        raw = raw if isinstance(raw, dict) else {}
+        usage = {
+            "prompt_tokens": _as_int(raw.get("prompt_tokens")),
+            "completion_tokens": _as_int(raw.get("completion_tokens")),
+            "total_tokens": _as_int(raw.get("total_tokens")),
+        }
+        return text, usage
 
 
 def create_client(config: AIConfig) -> OpenAICompatibleClient:

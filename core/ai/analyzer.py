@@ -17,6 +17,9 @@ class AIAnalysis:
     model: str
     sent_summary: str
     generated_at: str
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
 
 
 def analyze_dataframe(
@@ -31,11 +34,18 @@ def analyze_dataframe(
     sent_summary, messages = build_messages(
         df, include_merchant=config.send_merchant_details
     )
-    content = active_client.chat(messages)
+    if hasattr(active_client, "chat_with_usage"):
+        content, usage = active_client.chat_with_usage(messages)
+    else:
+        content = active_client.chat(messages)
+        usage = {}
 
     return AIAnalysis(
         content=content,
         model=config.model,
         sent_summary=sent_summary,
         generated_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        prompt_tokens=int(usage.get("prompt_tokens", 0) or 0),
+        completion_tokens=int(usage.get("completion_tokens", 0) or 0),
+        total_tokens=int(usage.get("total_tokens", 0) or 0),
     )

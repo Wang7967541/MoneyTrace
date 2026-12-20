@@ -108,3 +108,40 @@ def set_total_assets(
     """兼容旧调用：把金额写入其他资产。"""
     set_assets(0.0, 0.0, value, path)
     return round(float(value), 2)
+
+AI_HISTORY_KEY = "ai_chat_history"
+AI_USAGE_KEY = "ai_usage_total"
+AI_HISTORY_LIMIT = 200
+
+
+def get_ai_history(path: str | Path | None = None) -> list:
+    """读取 AI 对话历史（列表，元素为 dict）。"""
+    history = load_user_settings(path).get(AI_HISTORY_KEY)
+    return list(history) if isinstance(history, list) else []
+
+
+def save_ai_history(history: list, path: str | Path | None = None) -> None:
+    """保存 AI 对话历史（限制最大条数）。"""
+    settings = load_user_settings(path)
+    settings[AI_HISTORY_KEY] = list(history)[-AI_HISTORY_LIMIT:]
+    save_user_settings(settings, path)
+
+
+def get_ai_usage_total(path: str | Path | None = None) -> int:
+    """累计消耗的 token 数。"""
+    try:
+        return int(load_user_settings(path).get(AI_USAGE_KEY) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def add_ai_usage(tokens: int, path: str | Path | None = None) -> int:
+    """累加 token 消耗并返回累计值。"""
+    settings = load_user_settings(path)
+    try:
+        current = int(settings.get(AI_USAGE_KEY) or 0)
+    except (TypeError, ValueError):
+        current = 0
+    settings[AI_USAGE_KEY] = current + max(0, int(tokens))
+    save_user_settings(settings, path)
+    return settings[AI_USAGE_KEY]

@@ -80,3 +80,51 @@ def load_ai_config(env_path: str | Path | None = None) -> AIConfig:
             True,
         ),
     )
+
+def save_ai_config(
+    base_url: str | None = None,
+    api_key: str | None = None,
+    model: str | None = None,
+    timeout: int | None = None,
+    send_merchant_details: bool | None = None,
+    env_path: str | Path | None = None,
+) -> None:
+    """把 AI 配置写入 .env（只更新传入的键，其余行保留；api_key 为空则不覆盖）。"""
+    path = Path(env_path) if env_path else ENV_FILE
+
+    updates: dict[str, str] = {}
+    if base_url is not None and base_url.strip():
+        updates["AI_BASE_URL"] = base_url.strip().rstrip("/")
+    if api_key is not None and api_key.strip():
+        updates["AI_API_KEY"] = api_key.strip()
+    if model is not None and model.strip():
+        updates["AI_MODEL"] = model.strip()
+    if timeout is not None:
+        updates["AI_TIMEOUT"] = str(int(timeout))
+    if send_merchant_details is not None:
+        updates["AI_SEND_MERCHANT_DETAILS"] = (
+            "true" if send_merchant_details else "false"
+        )
+    if not updates:
+        return
+
+    existing = (
+        path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    )
+    written: set[str] = set()
+    out: list[str] = []
+    for line in existing:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            key = stripped.split("=", 1)[0].strip()
+            if key in updates:
+                out.append(f"{key}={updates[key]}")
+                written.add(key)
+                continue
+        out.append(line)
+    for key, value in updates.items():
+        if key not in written:
+            out.append(f"{key}={value}")
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(out).strip() + "\n", encoding="utf-8")

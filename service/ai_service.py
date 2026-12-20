@@ -20,6 +20,7 @@ def get_ai_status() -> dict[str, object]:
         "configured": config.configured,
         "base_url": config.base_url,
         "model": config.model,
+        "timeout": config.timeout,
         "send_merchant_details": config.send_merchant_details,
     }
 
@@ -57,6 +58,9 @@ class AIAnswer:
     sent_summary: str
     range_label: str
     generated_at: str
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
 
 
 def _month_bounds(year: int, month: int) -> tuple[str, str, str]:
@@ -145,7 +149,13 @@ def ask_bills(
 
     active_client = client or create_client(config)
     messages = build_qa_messages(question, facts_block, label)
-    answer = active_client.chat(messages, max_tokens=600, temperature=0.2)
+    if hasattr(active_client, "chat_with_usage"):
+        answer, usage = active_client.chat_with_usage(
+            messages, max_tokens=600, temperature=0.2
+        )
+    else:
+        answer = active_client.chat(messages, max_tokens=600, temperature=0.2)
+        usage = {}
 
     return AIAnswer(
         answer=answer,
@@ -153,4 +163,7 @@ def ask_bills(
         sent_summary=facts_block,
         range_label=label,
         generated_at=generated_at,
+        prompt_tokens=int(usage.get("prompt_tokens", 0) or 0),
+        completion_tokens=int(usage.get("completion_tokens", 0) or 0),
+        total_tokens=int(usage.get("total_tokens", 0) or 0),
     )
