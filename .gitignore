@@ -26,6 +26,9 @@ data/exports/
 # 用户本地设置（总资产等）
 data/app_settings.json
 
+# 运行日志（本地，不入库）
+data/logs/
+
 # 环境变量
 .env
 

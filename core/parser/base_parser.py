@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import sys
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -11,6 +12,8 @@ import chardet
 import pandas as pd
 
 from utils.exceptions import BillParseError
+
+logger = logging.getLogger(__name__)
 
 
 class BaseBillParser(ABC):
@@ -44,7 +47,7 @@ class BaseBillParser(ABC):
             ) from exc
 
         if cleaned.empty:
-            print("[警告] 解析结果为空：文件可能不含有效交易记录", file=sys.stderr)
+            logger.warning("解析结果为空：文件可能不含有效交易记录")
         return cleaned
 
     @staticmethod
@@ -83,7 +86,7 @@ class BaseBillParser(ABC):
 
         raw_bytes = path.read_bytes()
         encoding = self._detect_encoding(raw_bytes)
-        print(f"[读取] 编码={encoding}")
+        logger.info("[读取] 编码=%s", encoding)
         try:
             text = raw_bytes.decode(encoding)
         except UnicodeDecodeError:

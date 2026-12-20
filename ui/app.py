@@ -167,6 +167,9 @@ def _back_bar(on_back, title: str | None = None) -> ft.Control:
 
 
 def main(page: ft.Page) -> None:
+    from utils.logging_config import setup_logging
+
+    setup_logging()
     page.title = "钱寻迹"
     page.theme = ft.Theme(color_scheme_seed=ft.Colors.GREEN)
     page.theme_mode = ft.ThemeMode.LIGHT

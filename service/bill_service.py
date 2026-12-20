@@ -1,5 +1,8 @@
 #从Python内置的路径处理标准库pathlib中导入Path类
+import logging
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 from core.classifier.rule_classifier import classify_dataframe
 from core.parser.wechat_parser import WeChatBillParser
@@ -47,21 +50,21 @@ def import_bill(
         )
 
     label = PLATFORM_LABEL[platform]
-    print(f"[1/3] 正在解析{label}账单：{file_path}")
+    logger.info("[1/3] 正在解析%s账单：%s", label, file_path)
     report(10, f"正在解析{label}账单…")
 
     df = PARSER_REGISTRY[platform]().parse(file_path)
     df = classify_dataframe(df)
-    print(f"      解析完成，有效记录 {len(df)} 条")
+    logger.info("解析完成，有效记录 %d 条", len(df))
     report(50, f"解析完成，共 {len(df)} 条，正在写入数据库…")
 
-    print(f"[2/3] 正在写入数据库：{Path(db_path).resolve()}")
+    logger.info("[2/3] 正在写入数据库：%s", Path(db_path).resolve())
     with DBManager(db_path) as db:
         db.init_table()      # ← 第一次跑老库会自动 ALTER 加字段
         stats = db.insert_bills(df)
 
     report(100, "导入完成")
-    print("[3/3] 导入完成")
+    logger.info("[3/3] 导入完成")
     return stats
 
 

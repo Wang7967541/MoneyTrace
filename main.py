@@ -118,6 +118,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     """程序主入口：报表模式或导入模式。"""
+    from utils.logging_config import setup_logging
+
+    setup_logging()
     arg_parser = build_arg_parser()
     args = arg_parser.parse_args()
 
