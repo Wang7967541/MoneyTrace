@@ -10,17 +10,22 @@
 ## 界面预览
 
 <p align="center">
-  <img src="docs/screenshots/home.jpg" width="190" alt="首页" />
-  <img src="docs/screenshots/bills.jpg" width="190" alt="账单明细" />
-  <img src="docs/screenshots/statistics.jpg" width="190" alt="统计分析" />
-  <img src="docs/screenshots/add_record.jpg" width="190" alt="记一笔" />
+  <img src="docs/screenshots/home.jpg" width="150" alt="首页" />
+  <img src="docs/screenshots/bills.jpg" width="150" alt="账单明细" />
+  <img src="docs/screenshots/statistics.jpg" width="150" alt="统计分析" />
+  <img src="docs/screenshots/add_record.jpg" width="150" alt="记一笔" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/ai.jpg" width="150" alt="AI 分析（对话式）" />
+  <img src="docs/screenshots/settings.jpg" width="150" alt="我的" />
+  <img src="docs/screenshots/upload.jpg" width="150" alt="账单导入" />
 </p>
 
-<p align="center"><sub>依次为：首页 · 账单明细 · 统计分析 · 记一笔</sub></p>
+<p align="center"><sub>首页 · 账单明细 · 统计分析 · 记一笔 ｜ AI 分析 · 我的 · 账单导入</sub></p>
 
 ## 简介
 
-MoneyTrace 是一个用 **Python + Flet** 编写的跨端（桌面 / Web / 手机浏览器）个人记账与账单分析应用。它把你从微信、支付宝导出的账单文件整理进本地 SQLite 数据库，提供自动分类、可交互的统计图表，以及基于**脱敏聚合数据**的 AI 消费洞察。所有原始账单与个人数据始终保存在本机，不会上传。
+MoneyTrace 是一个用 **Python + Flet** 编写的跨端（桌面 / Web / 手机浏览器）个人记账与账单分析应用。它把你从微信、支付宝导出的账单文件整理进本地 SQLite 数据库，提供自动分类、可交互的统计图表，以及**对话式 AI 记账助手**（可用自然语言直接提问账单，也可一键生成消费分析）。所有原始账单与个人数据始终保存在本机，不会上传。
 
 ## 功能特性
 
@@ -44,8 +49,10 @@ MoneyTrace 是一个用 **Python + Flet** 编写的跨端（桌面 / Web / 手�
 - **收入 / 支出扇形图**：按「时间（12 个月）/ 分类 / 平台」三个维度切换
 - 顶部指标卡一览总收入、总支出、净额与笔数
 
-### 🤖 AI 消费分析
-- 基于**脱敏聚合统计**调用 OpenAI 兼容接口（如 DeepSeek）生成消费建议
+### 🤖 AI 记账助手（对话式 + 账单问答）
+- **对话式 AI 助手**：助手气泡、快捷提问与输入框，像聊天一样与账单交互
+- **账单问答（RAG 简化版）**：先按问题的时间范围从本地库取数并算好统计，再把**聚合事实**交给模型归纳——金额 / 笔数由数据库计算，避免模型"算错 / 编造"
+- **一键生成消费分析**：基于脱敏聚合生成结论与省钱建议
 - 默认仅发送聚合统计与商户 / 商品名称，**绝不上传**交易单号、备注、对方账号和精确时间
 
 ### 💾 数据管理
@@ -62,6 +69,7 @@ MoneyTrace 是一个用 **Python + Flet** 编写的跨端（桌面 / Web / 手�
 | 存储 | SQLite（标准库 `sqlite3`） |
 | 文件解析 | chardet（编码识别）、openpyxl（Excel） |
 | AI 调用 | 标准库 `urllib` 直连 OpenAI 兼容接口，无重依赖 |
+| 账单问答 (RAG) | 结构化检索：问题 → 时间过滤 → SQL 聚合 → 模型归纳，数字来自数据库 |
 
 ## 快速开始
 
@@ -164,7 +172,7 @@ MoneyTrace/
 ├── core/
 │   ├── parser/            # 微信 / 支付宝账单解析器
 │   ├── classifier/        # 本地规则分类器与统计计算
-│   └── ai/                # 提示词构建与 OpenAI 兼容客户端
+│   └── ai/                # 提示词构建、OpenAI 兼容客户端、账单问答 (RAG)
 ├── database/              # SQLite 数据访问层（建表 / 迁移 / 查询）
 ├── utils/                 # 配置、导出、异常定义
 ├── tests/                 # pytest 单元测试
