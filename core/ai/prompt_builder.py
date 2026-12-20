@@ -141,3 +141,21 @@ def build_messages(
         {"role": "user", "content": USER_PREFIX + text},
     ]
     return text, messages
+
+QA_SYSTEM_PROMPT = """你是个人账单问答助手。
+你会收到用户的问题，以及该时间段已计算好的账单统计（金额单位：元）。
+规则：
+1. 只依据给定统计回答，金额与笔数一律以统计中的数字为准，不要自行计算或编造。
+2. 若统计不足以回答问题，直接说明“当前数据无法回答”，不要臆测。
+3. 用简体中文，简洁直接，先给结论和关键数字，必要时再分点补充。
+4. 不要输出原始数据清单或表格。"""
+
+
+def build_qa_messages(
+    question: str, fact_text: str, range_label: str
+) -> list[dict[str, str]]:
+    user = f"问题：{question}\n\n统计时间段：{range_label}\n\n{fact_text}"
+    return [
+        {"role": "system", "content": QA_SYSTEM_PROMPT},
+        {"role": "user", "content": user},
+    ]

@@ -4,7 +4,7 @@ import asyncio
 
 import flet as ft
 
-from service.ai_service import analyze_bills, get_ai_status
+from service.ai_service import analyze_bills, ask_bills, get_ai_status
 from ui.components.common import (
     EXPENSE_COLOR,
     INCOME_COLOR,
@@ -171,30 +171,69 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             return
         input_field.value = ""
         _add(_user_bubble(q))
-        _add(_ai_bubble(ft.Text("思考中…", size=13, color=MUTED_COLOR)))
-        await asyncio.sleep(0.2)
-        _replace_last(
-            _ai_bubble(
-                ft.Column(
-                    [
-                        ft.Text(
-                            "账单问答（RAG 检索）功能正在开发中",
-                            size=13,
-                            weight=ft.FontWeight.W_600,
-                            color=TEXT_PRIMARY,
-                        ),
-                        ft.Text(
-                            "之后可以用自然语言直接查询账单（例如「上个月餐饮花了多少」"
-                            "「对比 9 月和 10 月支出」）。现在可点下方"
-                            "「生成消费分析」获取整体分析。",
-                            size=13,
-                            color=TEXT_SECONDARY,
-                        ),
-                    ],
-                    spacing=4,
+        _add(_ai_bubble(ft.Text("正在查询账单…", size=13, color=MUTED_COLOR)))
+        if not configured:
+            _replace_last(
+                _ai_bubble(
+                    ft.Text(
+                        "未配置模型，无法回答。请在项目根目录 .env 填写 AI_API_KEY。",
+                        size=13,
+                        color=EXPENSE_COLOR,
+                    )
                 )
             )
+            return
+        try:
+            result = await asyncio.to_thread(ask_bills, q, state.db_path)
+        except AIError as exc:
+            _replace_last(
+                _ai_bubble(
+                    ft.Text(f"查询失败：{exc}", size=13, color=EXPENSE_COLOR)
+                )
+            )
+            return
+        except Exception as exc:  # noqa: BLE001
+            _replace_last(
+                _ai_bubble(
+                    ft.Text(
+                        f"查询失败：{type(exc).__name__}: {exc}",
+                        size=13,
+                        color=EXPENSE_COLOR,
+                    )
+                )
+            )
+            return
+
+        body = ft.Column(
+            [
+                ft.Text(
+                    result.answer,
+                    size=13,
+                    color=TEXT_PRIMARY,
+                    selectable=True,
+                ),
+                ft.ExpansionTile(
+                    title=ft.Text(
+                        f"依据的数据（{result.range_label}）",
+                        size=12,
+                        color=MUTED_COLOR,
+                    ),
+                    controls=[
+                        ft.Container(
+                            padding=8,
+                            content=ft.Text(
+                                result.sent_summary or "（无）",
+                                size=11,
+                                color=MUTED_COLOR,
+                                selectable=True,
+                            ),
+                        )
+                    ],
+                ),
+            ],
+            spacing=6,
         )
+        _replace_last(_ai_bubble(body))
 
     async def run_analysis(e=None) -> None:
         run_button.disabled = True
