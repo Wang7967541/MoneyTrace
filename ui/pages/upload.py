@@ -27,6 +27,7 @@ from ui.components.common import (
     AppState,
     format_money,
     page_title,
+    show_snack,
 )
 
 
@@ -228,6 +229,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             progress_box.visible = False
             result_text.value = _friendly_error(exc)
             result_text.color = EXPENSE_COLOR
+            show_snack(page, "导入失败", "error")
         else:
             progress_bar.value = 1.0
             progress_text.value = "导入完成"
@@ -236,6 +238,7 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                 f"重复 {stats['duplicated']} 条，无效 {stats['skipped']} 条"
             )
             result_text.color = INCOME_COLOR
+            show_snack(page, "导入完成", "success")
         finally:
             stop["v"] = True
             await poll_task

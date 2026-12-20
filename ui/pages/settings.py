@@ -24,6 +24,7 @@ from ui.components.common import (
     load_bills,
     page_title,
     section_title,
+    show_snack,
 )
 from utils.exporter import DEFAULT_BACKUP_DIR, backup_database
 
@@ -173,11 +174,12 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         try:
             target = await asyncio.to_thread(backup_database, state.db_path)
         except Exception as exc:  # noqa: BLE001
-            backup_text.value = f"备份失败：{exc}"
-            backup_text.color = EXPENSE_COLOR
+            show_snack(page, f"备份失败：{exc}", "error")
+            backup_text.value = ""
         else:
+            show_snack(page, "备份完成", "success")
             backup_text.value = f"已备份到：{target}"
-            backup_text.color = INCOME_COLOR
+            backup_text.color = MUTED_COLOR
         finally:
             backup_button.disabled = False
             page.update()

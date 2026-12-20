@@ -24,6 +24,8 @@ from ui.components.common import (
     WARM_GOLD,
     AppState,
     bill_row,
+    confirm_dialog,
+    show_snack,
 )
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -238,11 +240,9 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                 db.init_table()
                 db.delete_draft(str(draft.get("transaction_id") or ""))
         except Exception as exc:
-            result_text.value = f"删除失败：{exc}"
-            result_text.color = EXPENSE_COLOR
+            show_snack(page, f"删除失败：{exc}", "error")
         else:
-            result_text.value = "已删除草稿"
-            result_text.color = MUTED_COLOR
+            show_snack(page, "已删除草稿", "success")
             refresh_recent()
         page.update()
 
@@ -263,7 +263,6 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             "category": str(draft.get("category") or ""),
             "platform": str(draft.get("platform") or "其他"),
         }
-        page.pop_dialog()
         try:
             with DBManager(state.db_path) as db:
                 db.init_table()
@@ -271,41 +270,23 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                 if stats["inserted"]:
                     db.delete_draft(record["transaction_id"])
         except Exception as exc:
-            result_text.value = f"导入失败：{exc}"
-            result_text.color = EXPENSE_COLOR
+            show_snack(page, f"导入失败：{exc}", "error")
         else:
             if stats["inserted"]:
-                result_text.value = "已导入正式账单"
-                result_text.color = INCOME_COLOR
+                show_snack(page, "已导入正式账单", "success")
                 refresh_recent()
             else:
-                result_text.value = "该草稿已存在于正式账单"
-                result_text.color = MUTED_COLOR
+                show_snack(page, "该草稿已存在于正式账单", "info")
         page.update()
 
     def ask_import_draft(draft: pd.Series) -> None:
-        page.show_dialog(
-            ft.AlertDialog(
-                title=ft.Text("是否导入正式账单？"),
-                content=ft.Text(
-                    "导入后该草稿将转为正式账单，参与统计和资产计算，"
-                    "并从草稿中移除。",
-                    size=13,
-                ),
-                actions=[
-                    ft.TextButton(
-                        "否",
-                        on_click=lambda e: (page.pop_dialog(), page.update()),
-                    ),
-                    ft.FilledButton(
-                        "是",
-                        on_click=lambda e: do_import_draft(draft),
-                        style=ft.ButtonStyle(
-                            bgcolor=PRIMARY, color=ft.Colors.WHITE
-                        ),
-                    ),
-                ],
-            )
+        confirm_dialog(
+            page,
+            "导入正式账单？",
+            "导入后该草稿将转为正式账单，参与统计和资产计算，并从草稿中移除。",
+            confirm_text="导入",
+            cancel_text="暂不导入",
+            on_confirm=lambda: do_import_draft(draft),
         )
 
     def draft_swipe_row(draft: pd.Series) -> ft.Control:
@@ -553,7 +534,6 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         platform_text.value = DEFAULT_PLATFORM
 
     def persist(record: dict, to_bills: bool) -> None:
-        page.pop_dialog()
         try:
             with DBManager(state.db_path) as db:
                 db.init_table()
@@ -562,21 +542,20 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                 else:
                     stats = db.insert_drafts(pd.DataFrame([record]))
         except Exception as exc:
-            result_text.value = f"保存失败：{exc}"
-            result_text.color = EXPENSE_COLOR
+            show_snack(page, f"保存失败：{exc}", "error")
             page.update()
             return
 
         if stats["inserted"]:
-            result_text.value = (
-                "已导入正式账单" if to_bills else "已保存速记草稿"
+            show_snack(
+                page,
+                "已导入正式账单" if to_bills else "已保存速记草稿",
+                "success",
             )
-            result_text.color = INCOME_COLOR
             reset_form()
             refresh_recent()
         else:
-            result_text.value = "保存失败：记录重复或无效"
-            result_text.color = EXPENSE_COLOR
+            show_snack(page, "保存失败：记录重复或无效", "error")
 
         page.update()
 
@@ -612,29 +591,14 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
             platform=selected_platform["value"],
         )
 
-        page.show_dialog(
-            ft.AlertDialog(
-                title=ft.Text("是否导入正式账单？"),
-                content=ft.Text(
-                    "选择「是」导入正式账单，参与统计和资产计算；"
-                    "选择「否」仅保存为速记草稿。",
-                    size=13,
-                ),
-                actions=[
-                    ft.TextButton(
-                        "否",
-                        on_click=lambda e: persist(record, False),
-                    ),
-                    ft.FilledButton(
-                        "是",
-                        on_click=lambda e: persist(record, True),
-                        style=ft.ButtonStyle(
-                            bgcolor=PRIMARY,
-                            color=ft.Colors.WHITE,
-                        ),
-                    ),
-],
-            )
+        confirm_dialog(
+            page,
+            "保存到正式账单还是速记草稿？",
+            "「导入正式账单」会参与统计与资产；「存入速记草稿」仅暂存，不影响统计。",
+            confirm_text="导入正式账单",
+            cancel_text="存入速记草稿",
+            on_confirm=lambda: persist(record, True),
+            on_cancel=lambda: persist(record, False),
         )
 
     save_button.on_click = save

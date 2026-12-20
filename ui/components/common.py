@@ -85,6 +85,84 @@ class AppState:
     navigate: Callable[[str], None] | None = None
 
 
+def show_snack(page, message: str, kind: str = "info") -> None:
+    """非阻塞提示：成功/失败/信息，3 秒自动消失。"""
+    styles = {
+        "success": (INCOME_COLOR, ft.Icons.CHECK_CIRCLE_OUTLINE),
+        "error": (EXPENSE_COLOR, ft.Icons.ERROR_OUTLINE),
+        "info": ("#1E2A3B", ft.Icons.INFO_OUTLINE),
+    }
+    bgcolor, icon = styles.get(kind, styles["info"])
+    page.show_dialog(
+        ft.SnackBar(
+            content=ft.Row(
+                [
+                    ft.Icon(icon, size=18, color="#FFFFFF"),
+                    ft.Text(message, size=13, color="#FFFFFF", expand=True),
+                ],
+                spacing=8,
+            ),
+            bgcolor=bgcolor,
+            duration=3000,
+        )
+    )
+
+
+def confirm_dialog(
+    page,
+    title: str,
+    message: str = "",
+    confirm_text: str = "确定",
+    cancel_text: str = "取消",
+    on_confirm=None,
+    on_cancel=None,
+    danger: bool = False,
+) -> None:
+    """统一确认弹窗：破坏性操作（danger）用红色确认。"""
+
+    def _close() -> None:
+        page.pop_dialog()
+        page.update()
+
+    def _confirm(ev=None) -> None:
+        _close()
+        if on_confirm is not None:
+            on_confirm()
+
+    def _cancel(ev=None) -> None:
+        _close()
+        if on_cancel is not None:
+            on_cancel()
+
+    page.show_dialog(
+        ft.AlertDialog(
+            title=ft.Text(
+                title,
+                size=16,
+                weight=ft.FontWeight.W_600,
+                color=TEXT_PRIMARY,
+            ),
+            content=(
+                ft.Text(message, size=13, color=TEXT_SECONDARY)
+                if message
+                else None
+            ),
+            actions=[
+                ft.TextButton(cancel_text, on_click=_cancel),
+                ft.FilledButton(
+                    confirm_text,
+                    on_click=_confirm,
+                    style=ft.ButtonStyle(
+                        bgcolor=EXPENSE_COLOR if danger else PRIMARY,
+                        color="#FFFFFF",
+                    ),
+                ),
+            ],
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+    )
+
+
 
 def load_bills(db_path: str = DEFAULT_DB_PATH, **filters) -> pd.DataFrame:
     with DBManager(db_path) as db:

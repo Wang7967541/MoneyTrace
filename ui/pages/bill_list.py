@@ -21,10 +21,12 @@ from ui.components.common import (
     TEXT_PRIMARY,
     AppState,
     bill_row,
+    confirm_dialog,
     empty_state,
     format_money,
     load_bills,
     page_title,
+    show_snack,
 )
 
 ROW_HEIGHT = 60
@@ -451,7 +453,6 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
         )
 
     def do_delete(row) -> None:
-        page.pop_dialog()
         try:
             with DBManager(state.db_path) as db:
                 db.init_table()
@@ -459,41 +460,24 @@ def build(page: ft.Page, state: AppState) -> ft.Control:
                     str(row.get("transaction_id") or "")
                 )
         except Exception as exc:
-            status_text.value = f"删除失败：{exc}"
-            status_text.color = ft.Colors.RED
+            show_snack(page, f"删除失败：{exc}", "error")
         else:
-            status_text.value = (
-                "已删除该笔账单" if deleted else "账单不存在或已删除"
-            )
-            status_text.color = MUTED_COLOR
-            refresh()
+            if deleted:
+                show_snack(page, "已删除该笔账单", "success")
+                refresh()
+            else:
+                show_snack(page, "账单不存在或已删除", "info")
         page.update()
 
     def ask_delete(row) -> None:
-        def cancel(e=None) -> None:
-            page.pop_dialog()
-            page.update()
-
-        page.show_dialog(
-            ft.AlertDialog(
-                title=ft.Text("是否删除该笔账单？"),
-                content=ft.Text(
-                    "删除后该笔账单将从正式账单中移除，并影响统计与资产。",
-                    size=13,
-                ),
-                on_dismiss=lambda e: page.update(),
-                actions=[
-                    ft.TextButton("否", on_click=cancel),
-                    ft.FilledButton(
-                        "是",
-                        on_click=lambda e: do_delete(row),
-                        style=ft.ButtonStyle(
-                            bgcolor=DELETE_COLOR,
-                            color=ft.Colors.WHITE,
-                        ),
-                    ),
-                ],
-            )
+        confirm_dialog(
+            page,
+            "删除该笔账单？",
+            "删除后该笔账单将从正式账单中移除，并影响统计与资产。",
+            confirm_text="删除",
+            cancel_text="取消",
+            danger=True,
+            on_confirm=lambda: do_delete(row),
         )
 
     def bill_swipe_row(row) -> ft.Control:
