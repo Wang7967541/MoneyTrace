@@ -4,7 +4,8 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
 ![Flet](https://img.shields.io/badge/Flet-1.1.2-00C2A8)
-![Tests](https://img.shields.io/badge/tests-150%20passed-brightgreen)
+![CI](https://github.com/Wang7967541/MoneyTrace/actions/workflows/ci.yml/badge.svg)
+![Tests](https://img.shields.io/badge/tests-156%20passed-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ## 界面预览
