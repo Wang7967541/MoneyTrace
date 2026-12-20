@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from core.ai.analyzer import AIAnalysis, analyze_dataframe
 from core.ai.llm_adapter import OpenAICompatibleClient, create_client
 from core.ai.prompt_builder import build_qa_messages, summarize_for_prompt
+from core.ai.retriever import format_related, rank_bills
 from database.db_manager import DBManager, DEFAULT_DB_PATH
 from utils.config import load_ai_config
 from utils.exceptions import AIError
@@ -129,14 +130,27 @@ def ask_bills(
     facts = summarize_for_prompt(
         bills, include_merchant=config.send_merchant_details
     )
+    # 混合检索：在时间范围内做轻量向量召回，补充“相关明细”上下文
+    related = rank_bills(bills, question, k=8)
+    facts_block = facts
+    if related is not None and not related.empty:
+        related_text = format_related(
+            related, include_merchant=config.send_merchant_details
+        )
+        if related_text:
+            facts_block = (
+                f"{facts}\n\n相关账单明细（按相关度检索 Top {len(related)}，"
+                f"仅用于回答“哪些 / 哪几笔 / 具体”类问题）：\n{related_text}"
+            )
+
     active_client = client or create_client(config)
-    messages = build_qa_messages(question, facts, label)
+    messages = build_qa_messages(question, facts_block, label)
     answer = active_client.chat(messages, max_tokens=600, temperature=0.2)
 
     return AIAnswer(
         answer=answer,
         model=config.model,
-        sent_summary=facts,
+        sent_summary=facts_block,
         range_label=label,
         generated_at=generated_at,
     )
